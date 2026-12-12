@@ -562,6 +562,41 @@ async def test_default_agent_factory_picks_the_searxng_provider(monkeypatch):
     assert client.time_range == "month"  # default_timeframe "1m"
 
 
+async def test_youcom_backend_needs_no_key(configured_llm):
+    service = ResearchService(
+        settings=_configured_settings(exa_api_key=None, search_backend="youcom"),
+        agent_factory=lambda **_kw: FakeAgent(report=_fixture_report()),
+    )
+
+    result = await service.run_comprehensive("AAPL outlook")
+
+    assert not isinstance(result, ResearchError)
+
+
+@pytest.mark.parametrize("timeframe,expected", [(None, "month"), ("1d", "day")])
+async def test_youcom_request_freshness(
+    monkeypatch, configured_llm, timeframe, expected
+):
+    from maverick.research.providers.youcom import YouComSearchProvider
+
+    clients = []
+
+    def build_agent(*, search_clients, persona, default_depth):
+        clients.extend(search_clients)
+        return FakeAgent(report=_fixture_report())
+
+    monkeypatch.setattr("maverick.research.service.DeepResearchAgent", build_agent)
+    service = ResearchService(
+        settings=_configured_settings(search_backend="youcom", ydc_api_key=None)
+    )
+    result = await service.run_comprehensive("AAPL outlook", timeframe=timeframe)
+    assert not isinstance(result, ResearchError)
+    (client,) = clients
+    assert isinstance(client, YouComSearchProvider)
+    assert client.keyed is False
+    assert client.freshness == expected
+
+
 async def test_default_agent_factory_picks_exa_by_default(monkeypatch):
     from maverick.research import service as service_module
 

@@ -24,7 +24,7 @@ depth -- so, unlike `market_data`, the collaborator here can't be a single long-
 handed to the constructor. `AgentFactory` (`service_support.py`) is a `Protocol` called once per
 research call with the resolved `persona`/`default_depth`, returning a `ResearchRunner` (the
 structural subset of `DeepResearchAgent`'s public surface this service actually calls). The
-default factory (`_build_default_agent`) constructs a real `ExaSearchProvider` (or `SearXNGProvider`, per `ResearchSettings.search_backend`) +
+default factory (`_build_default_agent`) constructs a real `ExaSearchProvider` (or `SearXNGProvider` or `YouComSearchProvider`, per `ResearchSettings.search_backend`) +
 `DeepResearchAgent`; tests inject a fake `agent_factory` that returns a scripted double, never
 touching langgraph/langchain/exa-py.
 
@@ -110,6 +110,7 @@ from maverick.research.config import ResearchSettings, get_research_settings
 from maverick.research.providers.base import WebSearchProvider
 from maverick.research.providers.exa import ExaSearchProvider
 from maverick.research.providers.searxng import SearXNGProvider, time_range_for
+from maverick.research.providers.youcom import YouComSearchProvider, freshness_for
 from maverick.research.service_support import (
     AgentFactory,
     build_metadata,
@@ -162,7 +163,11 @@ class ResearchService:
         return self._settings
 
     def _build_default_agent(
-        self, *, persona: Persona, default_depth: ResearchDepth
+        self,
+        *,
+        persona: Persona,
+        default_depth: ResearchDepth,
+        timeframe: str | None = None,
     ) -> DeepResearchAgent:
         search: WebSearchProvider
         if self._settings.search_backend == "searxng":
@@ -174,6 +179,13 @@ class ResearchService:
                 self._settings.searxng_base_url,
                 settings=self._settings,
                 time_range=time_range_for(self._settings.default_timeframe),
+            )
+        elif self._settings.search_backend == "youcom":
+            ydc_key = self._settings.ydc_api_key
+            search = YouComSearchProvider(
+                ydc_key.get_secret_value() if ydc_key is not None else "",
+                settings=self._settings,
+                freshness=freshness_for(timeframe or self._settings.default_timeframe),
             )
         else:
             assert self._settings.exa_api_key is not None, (
@@ -191,6 +203,8 @@ class ResearchService:
         """Whether the selected search backend has what it needs."""
         if self._settings.search_backend == "searxng":
             return self._settings.searxng_base_url is not None
+        if self._settings.search_backend == "youcom":
+            return True  # keyless free tier; YDC_API_KEY is optional
         return self._settings.exa_api_key is not None
 
     def _configuration_error(
@@ -245,7 +259,9 @@ class ResearchService:
         timeout_seconds = self._timeout_seconds(scope)
 
         try:
-            agent = self._agent_factory(persona=resolved_persona, default_depth=scope)
+            agent = self._agent_factory(
+                persona=resolved_persona, default_depth=scope, timeframe=tf
+            )
             report = await asyncio.wait_for(
                 agent.research_topic(
                     query=query,
@@ -319,7 +335,9 @@ class ResearchService:
         timeout_seconds = self._timeout_seconds(scope)
 
         try:
-            agent = self._agent_factory(persona=resolved_persona, default_depth=scope)
+            agent = self._agent_factory(
+                persona=resolved_persona, default_depth=scope, timeframe=tf
+            )
             report = await asyncio.wait_for(
                 agent.research_company_comprehensive(
                     symbol=symbol,
@@ -395,7 +413,9 @@ class ResearchService:
         timeout_seconds = self._timeout_seconds(scope)
 
         try:
-            agent = self._agent_factory(persona=resolved_persona, default_depth=scope)
+            agent = self._agent_factory(
+                persona=resolved_persona, default_depth=scope, timeframe=tf
+            )
             report = await asyncio.wait_for(
                 agent.analyze_market_sentiment(
                     topic=topic, session_id=f"research-{request_id}", timeframe=tf

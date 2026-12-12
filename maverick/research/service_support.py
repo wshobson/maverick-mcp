@@ -60,7 +60,11 @@ class AgentFactory(Protocol):
     `service.py`'s module docstring, "Injectable seam" section."""
 
     def __call__(
-        self, *, persona: Persona, default_depth: ResearchDepth
+        self,
+        *,
+        persona: Persona,
+        default_depth: ResearchDepth,
+        timeframe: str | None = None,
     ) -> ResearchRunner: ...
 
 
