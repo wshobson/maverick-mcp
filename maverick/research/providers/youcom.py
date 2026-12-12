@@ -3,7 +3,7 @@
 Two endpoints, picked by whether `YDC_API_KEY` is set:
 
 - No key: the free keyless tier at `GET https://api.you.com/v1/agents/search`
-  (about 100 searches a day, `count` capped at 50). Nothing to configure.
+  (`count` capped locally at 50). Nothing to configure.
 - `YDC_API_KEY` set: the Web Search API at `POST https://ydc-index.io/v1/search`
   with an `X-API-Key` header, for higher limits.
 
@@ -14,15 +14,14 @@ Requests go through `maverick.platform.http.request_resilient`, so the shared
 per-name rate limiter, circuit breaker, and retry policy apply, with the
 breaker thresholds taken from `ResearchSettings` exactly as `exa.py` and
 `searxng.py` do. Results normalize to the dict shape `ExaSearchProvider`
-returns so the research agents cannot tell the backends apart. Every request
-to a You.com host sends `User-Agent: youdotcom-integration/wshobson-maverick-mcp`
-so You.com can attribute the traffic; no other request is touched.
+returns so the research agents cannot tell the backends apart.
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
@@ -47,7 +46,6 @@ _KEYED_MAX_COUNT = 100
 
 YOUCOM_KEYLESS_URL = "https://api.you.com/v1/agents/search"
 YOUCOM_KEYED_URL = "https://ydc-index.io/v1/search"
-YOUCOM_USER_AGENT = "youdotcom-integration/wshobson-maverick-mcp"
 
 # You.com `freshness` values keyed by the research timeframe strings the
 # service passes around (`ResearchSettings.default_timeframe` and friends).
@@ -114,7 +112,7 @@ class YouComSearchProvider(WebSearchProvider):
         self, query: str, num_results: int
     ) -> tuple[str, str, dict[str, Any]]:
         """Return `(method, url, request kwargs)` for the keyless or keyed endpoint."""
-        headers = {"User-Agent": YOUCOM_USER_AGENT, "Accept": "application/json"}
+        headers = {"Accept": "application/json"}
         if self.keyed:
             body: dict[str, Any] = {
                 "query": query,
@@ -165,15 +163,24 @@ class YouComSearchProvider(WebSearchProvider):
             raise WebSearchError(
                 f"You.com search timed out after {search_timeout:.1f} seconds"
             )
+        except httpx.HTTPStatusError as exc:
+            self._record_failure("error")
+            status = exc.response.status_code
+            if status == 429 and not self.keyed:
+                raise WebSearchError(
+                    "You.com keyless rate limit reached (HTTP 429). "
+                    "Set YDC_API_KEY for higher limits."
+                ) from None
+            raise WebSearchError(f"You.com returned HTTP {status}") from None
         except CircuitOpenError as e:
             self._record_failure("error")
             raise WebSearchError(f"You.com search failed: {e}") from e
         except WebSearchError:
             self._record_failure("error")
             raise
-        except Exception as e:
+        except Exception:
             self._record_failure("error")
-            raise WebSearchError(f"You.com search failed: {e}") from e
+            raise WebSearchError("You.com search failed") from None
 
         self._record_success()
         return results
@@ -184,24 +191,19 @@ class YouComSearchProvider(WebSearchProvider):
             raise WebSearchError(
                 f"You.com rejected YDC_API_KEY (HTTP {response.status_code})"
             )
-        if response.status_code == 429 and not self.keyed:
-            raise WebSearchError(
-                "You.com keyless daily limit reached (HTTP 429); set YDC_API_KEY "
-                "for higher limits"
-            )
         if response.status_code >= 400:
             raise WebSearchError(f"You.com returned HTTP {response.status_code}")
         try:
             payload = response.json()
-        except ValueError as exc:
-            raise WebSearchError("You.com returned a non-JSON response") from exc
+        except ValueError:
+            raise WebSearchError("You.com returned a non-JSON response") from None
         block = payload.get("results") if isinstance(payload, dict) else None
         if not isinstance(block, dict):
-            return []
-        items = [
-            *(block.get("web") or []),
-            *(block.get("news") or []),
-        ]
+            raise WebSearchError("You.com returned malformed results")
+        web, news = block.get("web", []), block.get("news", [])
+        if not isinstance(web, list) or not isinstance(news, list):
+            raise WebSearchError("You.com returned malformed results")
+        items = web + news
 
         results: list[dict[str, Any]] = []
         for item in items:
@@ -218,6 +220,14 @@ class YouComSearchProvider(WebSearchProvider):
             parts = [description, *snippets] if description else snippets
             content = "\n".join(p for p in parts if p)[:_CONTENT_CHARS]
             published_date = str(item.get("page_age") or "")
+            if published_date:
+                try:
+                    stamp = datetime.fromisoformat(published_date)
+                except ValueError:
+                    published_date = ""
+                else:
+                    if stamp.tzinfo is None:
+                        published_date = stamp.replace(tzinfo=UTC).isoformat()
             results.append(
                 {
                     "url": url,

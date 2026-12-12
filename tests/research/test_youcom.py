@@ -13,7 +13,6 @@ from maverick.platform.config import HttpSettings
 from maverick.research.config import ResearchSettings
 from maverick.research.providers.base import WebSearchError
 from maverick.research.providers.youcom import (
-    YOUCOM_USER_AGENT,
     YouComSearchProvider,
     freshness_for,
 )
@@ -92,7 +91,6 @@ async def test_keyless_search_uses_the_free_endpoint_and_normalizes_results():
         "count": "10",
         "freshness": "month",
     }
-    assert captured["headers"]["user-agent"] == YOUCOM_USER_AGENT
     assert "x-api-key" not in captured["headers"]
     assert [r["url"] for r in results] == [
         "https://www.sec.gov/filing",
@@ -102,7 +100,7 @@ async def test_keyless_search_uses_the_free_endpoint_and_normalizes_results():
     assert sec["provider"] == "youcom"
     assert sec["domain"] == "sec.gov"
     assert sec["is_authoritative"] is True
-    assert sec["published_date"] == "2026-11-10T12:00:00"
+    assert sec["published_date"] == "2026-11-10T12:00:00+00:00"
     assert plain["content"] == plain["raw_content"] == "plain\nmore text"
     assert provider.is_healthy() is True
 
@@ -122,7 +120,6 @@ async def test_keyed_search_posts_to_the_web_search_api():
     assert captured["method"] == "POST"
     assert captured["url"] == "https://ydc-index.io/v1/search"
     assert captured["headers"]["x-api-key"] == "ydc-key"
-    assert captured["headers"]["user-agent"] == YOUCOM_USER_AGENT
     assert captured["body"] == {"query": "q", "count": 5}
 
 
@@ -160,11 +157,13 @@ async def test_search_truncates_and_skips_items_without_urls():
     assert len(results[0]["content"]) == 2000
 
 
-async def test_missing_results_block_returns_empty():
+@pytest.mark.parametrize("payload", [{"metadata": {}}, {"results": {"web": "oops"}}])
+async def test_malformed_results(payload):
     def handler(request: httpx.Request) -> httpx.Response:
-        return _json({"metadata": {}})
+        return _json(payload)
 
-    assert await _provider(handler).search("q") == []
+    with pytest.raises(WebSearchError, match="malformed results"):
+        await _provider(handler).search("q")
 
 
 async def test_rejected_key_is_reported():
@@ -193,3 +192,46 @@ async def test_transport_error_wraps_into_web_search_error():
         await provider.search("q")
     assert provider._failure_count == 1
     assert provider.is_healthy() is True
+
+
+@pytest.mark.parametrize("status", [429, 503])
+@pytest.mark.parametrize("key", ["", "private-key"])
+async def test_exhausted_status_redacts_query_and_key(status, key):
+    attempts = 0
+
+    def handler(request):
+        nonlocal attempts
+        attempts += 1
+        return httpx.Response(status, text="private-query")
+
+    provider = YouComSearchProvider(
+        key,
+        http_settings=HttpSettings(retries=1, backoff_base_seconds=0),
+        transport=httpx.MockTransport(handler),
+    )
+    with pytest.raises(WebSearchError, match=f"HTTP {status}") as error:
+        await provider.search("private-query")
+    assert attempts == 2
+    assert provider._failure_count == 1
+    assert "private-query" not in str(error.value)
+    assert "private-key" not in str(error.value)
+    assert ("YDC_API_KEY" in str(error.value)) == (status == 429 and not key)
+
+
+async def test_non_json_response():
+    with pytest.raises(WebSearchError, match="non-JSON"):
+        await _provider(lambda request: httpx.Response(200, text="oops")).search("q")
+
+
+@pytest.mark.parametrize(
+    "date,expected",
+    [
+        ("2026-01-02T12:00:00+03:00", "2026-01-02T12:00:00+03:00"),
+        ("invalid", ""),
+    ],
+)
+async def test_publication_date(date, expected):
+    item = {"url": "https://example.com", "page_age": date}
+    provider = _provider(lambda request: _json({"results": {"news": [item]}}))
+    result = await provider.search("q")
+    assert result[0]["published_date"] == expected

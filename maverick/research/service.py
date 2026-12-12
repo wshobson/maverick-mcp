@@ -163,7 +163,11 @@ class ResearchService:
         return self._settings
 
     def _build_default_agent(
-        self, *, persona: Persona, default_depth: ResearchDepth
+        self,
+        *,
+        persona: Persona,
+        default_depth: ResearchDepth,
+        timeframe: str | None = None,
     ) -> DeepResearchAgent:
         search: WebSearchProvider
         if self._settings.search_backend == "searxng":
@@ -181,7 +185,7 @@ class ResearchService:
             search = YouComSearchProvider(
                 ydc_key.get_secret_value() if ydc_key is not None else "",
                 settings=self._settings,
-                freshness=freshness_for(self._settings.default_timeframe),
+                freshness=freshness_for(timeframe or self._settings.default_timeframe),
             )
         else:
             assert self._settings.exa_api_key is not None, (
@@ -255,7 +259,9 @@ class ResearchService:
         timeout_seconds = self._timeout_seconds(scope)
 
         try:
-            agent = self._agent_factory(persona=resolved_persona, default_depth=scope)
+            agent = self._agent_factory(
+                persona=resolved_persona, default_depth=scope, timeframe=tf
+            )
             report = await asyncio.wait_for(
                 agent.research_topic(
                     query=query,
@@ -329,7 +335,9 @@ class ResearchService:
         timeout_seconds = self._timeout_seconds(scope)
 
         try:
-            agent = self._agent_factory(persona=resolved_persona, default_depth=scope)
+            agent = self._agent_factory(
+                persona=resolved_persona, default_depth=scope, timeframe=tf
+            )
             report = await asyncio.wait_for(
                 agent.research_company_comprehensive(
                     symbol=symbol,
@@ -405,7 +413,9 @@ class ResearchService:
         timeout_seconds = self._timeout_seconds(scope)
 
         try:
-            agent = self._agent_factory(persona=resolved_persona, default_depth=scope)
+            agent = self._agent_factory(
+                persona=resolved_persona, default_depth=scope, timeframe=tf
+            )
             report = await asyncio.wait_for(
                 agent.analyze_market_sentiment(
                     topic=topic, session_id=f"research-{request_id}", timeframe=tf

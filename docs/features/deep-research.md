@@ -9,7 +9,7 @@ surface.
 ## Overview
 
 The deep research feature runs web-search-backed financial research using a
-sequential LangGraph workflow: plan the query, search the web (Exa, or a
+sequential LangGraph workflow: plan the query, search the web (Exa, You.com, or a
 self-hosted SearXNG instance), validate and score sources, synthesize
 findings with a configured LLM, and return a structured report with
 citations. It is designed for local educational analysis and should always
@@ -27,7 +27,7 @@ tools -- see [Installation](#installation) below.
 - Comprehensive research over companies, sectors, market topics, and news.
 - Persona-aware framing for conservative, moderate, aggressive, and
   day-trader analysis modes.
-- Exa- or SearXNG-backed web search with financial-domain scoring
+- Exa, You.com, or SearXNG web search with financial-domain scoring
   (credibility, relevance, authoritativeness) and circuit-breaker protection
   via `maverick.platform.http`.
 - Depth-scaled timeouts (`basic`/`standard`/`comprehensive`/`exhaustive`),
@@ -53,7 +53,7 @@ tools -- see [Installation](#installation) below.
   step, not exposed as its own call.
 - **Tavily search** does not port. `TavilySearchProvider` was never
   instantiated in the legacy code (`tavily` was never even a declared
-  dependency) -- the search providers are Exa (the default) and SearXNG.
+  dependency) -- the search providers are Exa (the default), SearXNG, and You.com.
 - **The parallel multi-agent orchestrator** (concurrent subagent execution,
   cross-agent result reconciliation) does not port. The sequential graph is
   what a single-model, single-request MCP tool call needs. The subagent
@@ -127,7 +127,7 @@ follows `RESEARCH_DEFAULT_TIMEFRAME` (`1m` maps to SearXNG's `month`
 range).
 
 To use You.com instead, select the backend. It works with no key and no
-account on You.com's free keyless tier (about 100 searches a day):
+account on You.com's free keyless tier:
 
 ```bash
 RESEARCH_SEARCH_BACKEND=youcom
@@ -138,11 +138,11 @@ RESEARCH_SEARCH_BACKEND=youcom
 Without `YDC_API_KEY`, requests go to `GET https://api.you.com/v1/agents/search`
 (up to 50 results per call). With it, they go to
 `POST https://ydc-index.io/v1/search` with an `X-API-Key` header. Keys are at
-[you.com/platform](https://you.com/platform?utm_source=wshobson-maverick-mcp&utm_medium=oss_integration&utm_campaign=2026-11-oss-integrations&utm_content=docs). Results
+[you.com/platform](https://you.com/platform). Results
 carry the page description plus snippets as `content` (`raw_content` equals
-`content`), and the recency window follows `RESEARCH_DEFAULT_TIMEFRAME`
-(`1m` maps to You.com's `month` freshness). Requests send
-`User-Agent: youdotcom-integration/wshobson-maverick-mcp`.
+`content`), and supported freshness windows follow the requested timeframe
+or the tool's default. The `3m` window has no equivalent and is omitted.
+Keyless requests include the search query in the URL, which can appear in HTTP logs.
 
 The selected backend is the one "is research configured" gate for search:
 `EXA_API_KEY` for Exa, `SEARXNG_BASE_URL` for SearXNG, and nothing for
@@ -276,8 +276,8 @@ citation list; citations alone are not the graph's source-validation check.
 
 ## Workflow
 
-1. Validate configuration (the selected search backend's `EXA_API_KEY` or
-   `SEARXNG_BASE_URL`, then the BYOK LLM); fail fast with a typed error
+1. Validate configuration (required search settings for Exa or SearXNG,
+   optional key for You.com, then the BYOK LLM); fail fast with a typed error
    naming what's missing.
 2. Resolve persona, research depth, and timeframe (fixed overrides for the
    company/sentiment tools; caller-supplied for comprehensive research).
