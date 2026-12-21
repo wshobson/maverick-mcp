@@ -1020,18 +1020,17 @@ server = [
 
 [[package]]
 name = "finvizfinance"
-version = "1.5.0"
+version = "1.7.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "beautifulsoup4" },
     { name = "lxml" },
     { name = "pandas" },
     { name = "requests" },
-    { name = "xlsxwriter" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/eb/3b/b6e086eca1a616bf7b7b060845ff15fa9f1be049532d5808b1ce29e38f82/finvizfinance-1.5.0.tar.gz", hash = "sha256:d2ef8000cc281d36e9eccf524cac89f5bf0f41a9d1f38c51ae43defbda3c8858", size = 39565, upload-time = "2026-08-29T07:03:55.257Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/1d/31/766ae8b3f082c5115112a41e2da45f45f155f13b66a05196b04d4653fa12/finvizfinance-1.7.1.tar.gz", hash = "sha256:f911126e574d0242b33065d6f1099200a2311ce88f5c85c26d8191fb11423c65", size = 48947, upload-time = "2026-11-18T14:05:19.873Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/76/f0/de6ebf7bc863c4b83119195e4368cf822939430d6f8d3efdc7d359ed6031/finvizfinance-1.5.0-py3-none-any.whl", hash = "sha256:5d30f4fabdc27f660b6f4865321e4e261822e983bee0f75e4722e45d4e239f1f", size = 52053, upload-time = "2026-08-29T07:03:53.693Z" },
+    { url = "https://files.pythonhosted.org/packages/7b/30/12e8f8154112dd95293b08f17287f1dd37b1741a27db505aef7e7c15df09/finvizfinance-1.7.1-py3-none-any.whl", hash = "sha256:5313dd5e98760aa039504a2e62f11d16eca9aa26ce25663d367f38386f7f83db", size = 62330, upload-time = "2026-11-18T14:05:18.645Z" },
 ]
 
 [[package]]
@@ -2336,7 +2335,7 @@ requires-dist = [
     { name = "asyncpg", specifier = ">=0.31.0" },
     { name = "exa-py", marker = "extra == 'research'", specifier = ">=2.13.0" },
     { name = "fastmcp", specifier = ">=4.0.3" },
-    { name = "finvizfinance", specifier = ">=1.5.0" },
+    { name = "finvizfinance", specifier = ">=1.7.1" },
     { name = "httpx", specifier = ">=0.28.1" },
     { name = "httpx2", marker = "extra == 'dev'", specifier = ">=2.12.0" },
     { name = "langchain-anthropic", marker = "extra == 'research'", specifier = ">=1.4.6" },
@@ -4622,15 +4621,6 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/bf/60/bc7a980fc78837d6ef8f5940cca4cadc433364503a4c4d42e2a7a0de3231/widgetsnbextension-4.0.16.tar.gz", hash = "sha256:adeea0ae78f0856ee4945f413299801b82a0a01416303301f39a704282a37b73", size = 1111094, upload-time = "2026-08-18T08:52:55.859Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/34/95/40e17e20046b7bc820d29d09ae84ec157ec8dd6e6f6cd722626292c31b2e/widgetsnbextension-4.0.16-py3-none-any.whl", hash = "sha256:a31a8774885b96fe825462f5d6496166f0c7cae111195b6465c801d230eb5a4e", size = 2225148, upload-time = "2026-08-18T08:52:53.736Z" },
-]
-
-[[package]]
-name = "xlsxwriter"
-version = "3.2.9"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/46/2c/c06ef49dc36e7954e55b802a8b231770d286a9758b3d936bd1e04ce5ba88/xlsxwriter-3.2.9.tar.gz", hash = "sha256:254b1c37a368c444eac6e2f867405cc9e461b0ed97a3233b2ac1e574efb4140c", size = 215940, upload-time = "2025-09-16T00:16:21.63Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/3a/0c/3662f4a66880196a590b202f0db82d919dd2f89e99a27fadef91c4a33d41/xlsxwriter-3.2.9-py3-none-any.whl", hash = "sha256:9a5db42bc5dff014806c58a20b9eae7322a134abb6fce3c92c181bfb275ec5b3", size = 175315, upload-time = "2025-09-16T00:16:20.108Z" },
 ]
 
 [[package]]
