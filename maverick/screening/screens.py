@@ -6,6 +6,17 @@ from maverick.screening.config import ScreeningSettings
 from maverick.screening.types import ScreeningResult, ScreenName
 from maverick.technical.indicators import atr, macd, rsi, sma
 
+# Rows each rubric needs before every indicator it reads is defined. The
+# bullish/bearish screens read SMA200, so 200 rows; supply/demand also
+# compares SMA200 with its value 22 bars earlier, so 200 + 21 = 221 rows
+# (the SMA200 series itself starts at row 200). ``min_history_days`` may
+# raise these floors but must never lower them: below them the SMA200
+# comparisons are against NaN, which silently scores as "not fired" while
+# the remaining criteria can still qualify a symbol -- with a NaN
+# indicator in the result.
+_MIN_ROWS_SMA200 = 200
+_MIN_ROWS_SUPPLY_DEMAND = 221
+
 # Human-readable labels for every flag key each screen can produce, keyed by
 # screen name. `_build_reason` is the single shared reason-string generator
 # for all three screens (closing the legacy duplicate reason-generator
@@ -79,7 +90,7 @@ def score_bullish(
     and its intent -- price trending up through a well-ordered stack of
     moving averages -- is folded into the MA-alignment criterion above.
     """
-    if len(df) < settings.min_history_days:
+    if len(df) < max(settings.min_history_days, _MIN_ROWS_SMA200):
         return None
 
     close_s = df["Close"]
@@ -149,7 +160,7 @@ def score_bearish(
     its 20-day average. Qualifies at ``combined_score >=
     settings.bear_min_score``.
     """
-    if len(df) < settings.min_history_days:
+    if len(df) < max(settings.min_history_days, _MIN_ROWS_SMA200):
         return None
 
     close_s = df["Close"]
@@ -240,7 +251,7 @@ def score_supply_demand(
     of close above SMA200, scaled by 5 and clipped to [0, 100]:
     ``min(100, max(0, (close / sma200 - 1) * 100 * 5))``.
     """
-    if len(df) < settings.min_history_days:
+    if len(df) < max(settings.min_history_days, _MIN_ROWS_SUPPLY_DEMAND):
         return None
 
     close_s = df["Close"]
