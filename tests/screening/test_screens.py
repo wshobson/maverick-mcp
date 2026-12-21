@@ -312,3 +312,28 @@ class TestScoreSupplyDemand:
         df = _build_frame(closes, volumes)
 
         assert score_supply_demand("TEST", df, SETTINGS) is None
+
+
+class TestMinimumHistoryFloors:
+    """`min_history_days` must not lower a screen below the rows its
+    indicators need: with the setting at 100, a 150-row uptrend used to
+    qualify as bullish with sma200=NaN (the NaN comparisons scored as
+    "not fired" and the rest reached the threshold), and supply/demand
+    could never qualify below 221 rows because SMA200 22 bars ago is
+    still NaN there."""
+
+    def _uptrend(self, n: int) -> pd.DataFrame:
+        closes = list(np.linspace(50.0, 150.0, n))
+        return _build_frame(closes, [2_000_000.0] * n)
+
+    def test_lowered_min_history_cannot_qualify_without_sma200(self):
+        settings = ScreeningSettings(min_history_days=100)
+        df = self._uptrend(150)
+
+        assert score_bullish("TEST", df, settings) is None
+        assert score_bearish("TEST", df, settings) is None
+        assert score_supply_demand("TEST", df, settings) is None
+
+    def test_supply_demand_needs_221_rows_for_sma200_22_bars_ago(self):
+        assert score_supply_demand("TEST", self._uptrend(220), SETTINGS) is None
+        assert score_supply_demand("TEST", self._uptrend(221), SETTINGS) is not None
