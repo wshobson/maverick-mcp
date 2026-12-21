@@ -38,7 +38,7 @@
       "environmentVariables": [
         {
           "name": "DATABASE_URL",
-          "description": "Optional database URL. Defaults to SQLite (sqlite:///maverick.db) if not provided. PostgreSQL supported for better performance.",
+          "description": "Optional database URL. Defaults to SQLite at sqlite:////data/maverick.db, inside the maverick-data volume. PostgreSQL is also supported.",
           "isRequired": false,
           "isSecret": false
         },
