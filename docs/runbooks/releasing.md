@@ -20,7 +20,7 @@ succeeded, `publish-pypi` failed with `invalid-publisher` (see Step 1), and
 `publish-mcp-registry`, which then depended on PyPI, was skipped. v1.2.0 and
 v1.2.1 (both 2026-10-17) went the same way. From v1.2.2 the registry entry
 lists the GHCR image instead of the PyPI package, so it no longer waits for
-the PyPI name.
+the PyPI name. v1.2.2 (2026-12-21) was the first version in the registry.
 
 ## Sequence overview
 
@@ -205,16 +205,18 @@ scratch."
 
 | Registry | Mechanism | Account needed |
 | --- | --- | --- |
-| Docker MCP Catalog | GitHub PR against the catalog repo | `wshobson` GitHub account |
+| Docker MCP Catalog | Closed: the catalog repo is archived | none |
 | Smithery | `smithery` CLI push | Smithery account linked to the repo |
 | Glama | Indexes the repo from GitHub; claim the existing listing | Glama account |
 | PulseMCP | Crawled; its submit page is paused and points to the official registry | none |
 | mcp.so | Web submission form | mcp.so account (or none) |
 
-**Status (2026-09-26):** the Docker MCP Catalog PR,
-[docker/mcp-registry#4490](https://github.com/docker/mcp-registry/pull/4490),
-was filed on 2026-07-20 against a pre-v1.1.0 commit and has had no activity
-since. Glama already lists the repo, unclaimed, at
+**Docker MCP Catalog, closed (2026-12-21):** Docker archived its catalog
+repository in December 2026, so
+[docker/mcp-registry#4490](https://github.com/docker/mcp-registry/pull/4490)
+cannot be merged. No replacement process had been announced.
+
+**Status (2026-09-26):** Glama already lists the repo, unclaimed, at
 <https://glama.ai/mcp/servers/@wshobson/maverick-mcp>. PulseMCP lists it from
 its own crawl at
 <https://www.pulsemcp.com/servers/wshobson-maverick-financial-analysis>, with
