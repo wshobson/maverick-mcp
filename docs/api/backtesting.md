@@ -74,7 +74,7 @@ uv sync --extra backtesting
 or, from the release tag:
 
 ```bash
-pip install "maverick-mcp-server[backtesting] @ git+https://github.com/wshobson/maverick-mcp@v1.2.1"
+pip install "maverick-mcp-server[backtesting] @ git+https://github.com/wshobson/maverick-mcp@v1.2.2"
 ```
 
 If the extra is absent, `maverick.backtesting.tools.register()` logs one
