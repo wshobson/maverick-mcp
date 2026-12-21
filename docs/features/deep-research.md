@@ -122,10 +122,20 @@ search:
 
 A 403 from the instance is reported by the research tools with that
 instruction. SearXNG returns result snippets rather than page text, so
-`raw_content` equals `content` for its results, and the recency window
-follows `RESEARCH_DEFAULT_TIMEFRAME` (`1m` maps to SearXNG's `month`
-range). The selected backend is the one "is research configured" gate for
+`raw_content` equals `content` for its results. The selected backend is the one "is research configured" gate for
 search: `EXA_API_KEY` for Exa, `SEARXNG_BASE_URL` for SearXNG.
+
+### Search window
+
+A `timeframe` passed to a tool limits the search to pages published in that
+window. `research_analyze_sentiment` always applies one, `1w` by default.
+
+- **Exa** drops pages with no known publish date once a window is set. When no
+  `timeframe` is passed, comprehensive and company research therefore search
+  without a date filter.
+- **SearXNG** maps the window to its own ranges (`1m` becomes `month`) and falls
+  back to `RESEARCH_DEFAULT_TIMEFRAME` when none is passed. It has no range for
+  `3m`, so that search is not filtered.
 
 ### BYOK LLM
 
@@ -192,7 +202,9 @@ Run comprehensive web-search-backed research on a financial topic.
   or `exhaustive` (default: `standard`)
 - `max_sources` (int, optional, default: 10) -- **advisory/echo-only**, see
   note below
-- `timeframe` (str, optional, default: `1m`): `1d`, `1w`, `1m`, `3m`
+- `timeframe` (str, optional): `1d`, `1w`, `1m`, `3m`. When omitted, Exa applies
+  no date filter and SearXNG uses `RESEARCH_DEFAULT_TIMEFRAME`; see
+  [Search window](#search-window)
 
 ### `research_analyze_company`
 
@@ -204,7 +216,9 @@ Run comprehensive research on a specific company.
 - `persona` (str, optional)
 
 Runs at a fixed `standard` depth, `1m` timeframe, 10-source budget --
-matching the legacy `company_comprehensive_research` override behavior.
+matching the legacy `company_comprehensive_research` override behavior. The
+`1m` is only reported in the result; [Search window](#search-window) describes
+what the search applies.
 
 ### `research_analyze_sentiment`
 

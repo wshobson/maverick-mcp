@@ -56,11 +56,16 @@ class ResearchRunner(Protocol):
 
 
 class AgentFactory(Protocol):
-    """Builds one `ResearchRunner` per call, parameterized by the resolved persona/depth. See
-    `service.py`'s module docstring, "Injectable seam" section."""
+    """Builds one `ResearchRunner` per call, parameterized by the resolved persona/depth and the
+    search window (`None` when the caller did not ask for one). See `service.py`'s module
+    docstring, "Injectable seam" section."""
 
     def __call__(
-        self, *, persona: Persona, default_depth: ResearchDepth
+        self,
+        *,
+        persona: Persona,
+        default_depth: ResearchDepth,
+        timeframe: str | None = None,
     ) -> ResearchRunner: ...
 
 

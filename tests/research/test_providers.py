@@ -15,6 +15,7 @@ from __future__ import annotations
 import sys
 import types
 from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -141,6 +142,55 @@ async def test_search_passes_content_options_nested_under_contents():
     assert captured["contents"] == {"text": {"max_characters": 5000}}
     assert "text" not in captured
     assert captured["num_results"] == 5
+
+
+@pytest.mark.parametrize(
+    "timeframe,days",
+    [
+        ("1d", 1),
+        ("7d", 7),
+        ("1w", 7),
+        ("30d", 30),
+        ("1m", 30),
+        ("3m", 90),
+        ("1y", 365),
+        (" 1W ", 7),
+    ],
+)
+async def test_search_limits_results_to_the_timeframe(timeframe, days):
+    captured: dict[str, Any] = {}
+
+    async def fake_search(**kwargs: Any) -> Any:
+        captured.update(kwargs)
+        return _Response([_result()])
+
+    def start_date() -> str:
+        return (datetime.now(UTC) - timedelta(days=days)).date().isoformat()
+
+    provider = ExaSearchProvider("test-key", timeframe=timeframe)
+    before = start_date()
+    with pytest.MonkeyPatch.context() as mp:
+        _install_fake_exa_py(mp, fake_search)
+        await provider.search("AAPL earnings")
+
+    # Two candidates only so a run that crosses midnight UTC cannot flake.
+    assert captured["start_published_date"] in {before, start_date()}
+
+
+@pytest.mark.parametrize("timeframe", [None, "sometime"])
+async def test_search_applies_no_date_filter_without_a_known_timeframe(timeframe):
+    captured: dict[str, Any] = {}
+
+    async def fake_search(**kwargs: Any) -> Any:
+        captured.update(kwargs)
+        return _Response([_result()])
+
+    provider = ExaSearchProvider("test-key", timeframe=timeframe)
+    with pytest.MonkeyPatch.context() as mp:
+        _install_fake_exa_py(mp, fake_search)
+        await provider.search("AAPL earnings")
+
+    assert "start_published_date" not in captured
 
 
 async def test_search_normalizes_fields():
