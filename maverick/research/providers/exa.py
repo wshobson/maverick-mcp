@@ -119,8 +119,15 @@ _DEFAULT_SCORE = 0.7
 class ExaSearchProvider(WebSearchProvider):
     """Exa search provider for comprehensive web search using MCP tools with financial optimization."""
 
-    def __init__(self, api_key: str, *, settings: ResearchSettings | None = None):
+    def __init__(
+        self,
+        api_key: str,
+        *,
+        settings: ResearchSettings | None = None,
+        timeframe: str | None = None,
+    ):
         super().__init__(api_key, settings=settings)
+        self.timeframe = timeframe
         self._api_key_verified = bool(api_key)
         self.financial_domains = list(FINANCIAL_DOMAINS)
         self.excluded_domains = list(_EXCLUDED_DOMAINS)
@@ -293,6 +300,13 @@ class ExaSearchProvider(WebSearchProvider):
                     "type": "auto",
                 }
             )
+
+        # Exa drops pages with no known publish date once this filter is set, so
+        # it applies only when the caller asked for a window.
+        if self.timeframe is not None:
+            start_date = self._timeframe_to_date(self.timeframe)
+            if start_date is not None:
+                params["start_published_date"] = start_date
 
         enhanced_query = self._enhance_financial_query(query)
         if enhanced_query != query:

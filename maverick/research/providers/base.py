@@ -28,6 +28,7 @@ actual network call:
 from __future__ import annotations
 
 import logging
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from maverick.research.config import ResearchSettings, get_research_settings
@@ -46,6 +47,17 @@ _BUDGET_FRACTION = 0.6
 # Non-timeout failures get double the timeout-failure leniency, same ratio
 # as legacy's `_max_failures * 2` (legacy `_max_failures` is a hardcoded 3).
 _MAX_NON_TIMEOUT_FAILURES = 6
+
+# Research timeframe strings (tool parameters and `ResearchSettings` defaults).
+_TIMEFRAME_DAYS = {
+    "1d": 1,
+    "7d": 7,
+    "1w": 7,
+    "30d": 30,
+    "1m": 30,
+    "3m": 90,
+    "1y": 365,
+}
 
 
 class WebSearchError(Exception):
@@ -174,19 +186,9 @@ class WebSearchProvider:
         return results
 
     def _timeframe_to_date(self, timeframe: str) -> str | None:
-        """Convert timeframe string to date string."""
-        from datetime import datetime, timedelta
-
-        now = datetime.now()
-
-        if timeframe == "1d":
-            date = now - timedelta(days=1)
-        elif timeframe == "1w":
-            date = now - timedelta(weeks=1)
-        elif timeframe == "1m":
-            date = now - timedelta(days=30)
-        else:
-            # Invalid or unsupported timeframe, return None
+        """Return the UTC start date (`YYYY-MM-DD`) of a research timeframe, or
+        `None` when the timeframe is unknown."""
+        days = _TIMEFRAME_DAYS.get(timeframe.strip().lower())
+        if days is None:
             return None
-
-        return date.strftime("%Y-%m-%d")
+        return (datetime.now(UTC) - timedelta(days=days)).date().isoformat()
