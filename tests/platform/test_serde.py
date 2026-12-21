@@ -1,5 +1,6 @@
 """Tests for maverick.platform.serde."""
 
+from contextlib import nullcontext
 from datetime import UTC, datetime
 from typing import cast
 
@@ -26,6 +27,33 @@ def test_dataframe_round_trip_preserves_everything():
     df = _ohlcv()
     result = deserialize(serialize(df))
     pd.testing.assert_frame_equal(result, df)
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+@pytest.mark.parametrize("json_fallback", [False, True])
+@pytest.mark.filterwarnings("error:.*infer_freq.*")
+def test_frequency_round_trip(monkeypatch, legacy, json_fallback):
+    df = _ohlcv()
+    if json_fallback:
+        df["as_of"] = pd.date_range("2026-02-01", periods=5, freq="D")
+    payload = serialize(df)
+    calls = []
+
+    def option_context(name, value):
+        assert (name, value) == ("future.infer_freq_returns_offset", True)
+        calls.append(name)
+        if legacy:
+            raise pd.errors.OptionError(name)
+        return nullcontext()
+
+    monkeypatch.setattr("maverick.platform.serde.pd.option_context", option_context)
+    monkeypatch.setattr(
+        pd, "infer_freq", lambda index: "D" if legacy else pd.offsets.Day()
+    )
+    result = deserialize(payload)
+    assert calls
+    assert result.index.freq == pd.offsets.Day()
+    assert list(result.index) == list(df.index)
 
 
 def test_dataframe_payload_is_compressed():

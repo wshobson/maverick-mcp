@@ -613,3 +613,66 @@ async def test_default_agent_factory_picks_exa_by_default(monkeypatch):
 
     (client,) = captured["clients"]
     assert isinstance(client, service_module.ExaSearchProvider)
+
+
+@pytest.mark.parametrize(
+    "call,exa_timeframe,searxng_range",
+    [
+        pytest.param(
+            lambda s: s.run_comprehensive("AAPL outlook", timeframe="1d"),
+            "1d",
+            "day",
+            id="comprehensive-explicit",
+        ),
+        pytest.param(
+            lambda s: s.run_comprehensive("AAPL outlook", timeframe="3m"),
+            "3m",
+            None,
+            id="comprehensive-3m-has-no-searxng-range",
+        ),
+        pytest.param(
+            lambda s: s.run_comprehensive("AAPL outlook"),
+            None,
+            "month",
+            id="comprehensive-default",
+        ),
+        pytest.param(
+            lambda s: s.analyze_sentiment("semiconductors", timeframe="1m"),
+            "1m",
+            "month",
+            id="sentiment-explicit",
+        ),
+        pytest.param(
+            lambda s: s.analyze_sentiment("semiconductors"),
+            "1w",
+            "week",
+            id="sentiment-default",
+        ),
+        pytest.param(
+            lambda s: s.analyze_company("AAPL"), None, "month", id="company-fixed"
+        ),
+    ],
+)
+async def test_request_timeframe_reaches_the_search_provider(
+    monkeypatch, configured_llm, call, exa_timeframe, searxng_range
+):
+    clients: list[Any] = []
+
+    def build_agent(*, search_clients, persona, default_depth):
+        clients.extend(search_clients)
+        return FakeAgent(report=_fixture_report())
+
+    monkeypatch.setattr("maverick.research.service.DeepResearchAgent", build_agent)
+
+    for settings in (
+        _configured_settings(),
+        _configured_settings(
+            search_backend="searxng", searxng_base_url="http://searx.local:8080"
+        ),
+    ):
+        result = await call(ResearchService(settings=settings))
+        assert not isinstance(result, ResearchError)
+
+    exa, searxng = clients
+    assert exa.timeframe == exa_timeframe
+    assert searxng.time_range == searxng_range

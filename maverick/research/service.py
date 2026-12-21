@@ -22,7 +22,7 @@ constructor-injected collaborator, adapted for research's per-call persona/depth
 this service's three methods each accept a caller-supplied persona and resolve a per-call research
 depth -- so, unlike `market_data`, the collaborator here can't be a single long-lived instance
 handed to the constructor. `AgentFactory` (`service_support.py`) is a `Protocol` called once per
-research call with the resolved `persona`/`default_depth`, returning a `ResearchRunner` (the
+research call with the resolved `persona`/`default_depth` and the search `timeframe`, returning a `ResearchRunner` (the
 structural subset of `DeepResearchAgent`'s public surface this service actually calls). The
 default factory (`_build_default_agent`) constructs a real `ExaSearchProvider` (or `SearXNGProvider` or `YouComSearchProvider`, per `ResearchSettings.search_backend`) +
 `DeepResearchAgent`; tests inject a fake `agent_factory` that returns a scripted double, never
@@ -178,7 +178,9 @@ class ResearchService:
             search = SearXNGProvider(
                 self._settings.searxng_base_url,
                 settings=self._settings,
-                time_range=time_range_for(self._settings.default_timeframe),
+                time_range=time_range_for(
+                    timeframe or self._settings.default_timeframe
+                ),
             )
         elif self._settings.search_backend == "youcom":
             ydc_key = self._settings.ydc_api_key
@@ -193,7 +195,9 @@ class ResearchService:
                 "exa_api_key is set"
             )
             search = ExaSearchProvider(
-                self._settings.exa_api_key.get_secret_value(), settings=self._settings
+                self._settings.exa_api_key.get_secret_value(),
+                settings=self._settings,
+                timeframe=timeframe,
             )
         return DeepResearchAgent(
             search_clients=[search], persona=persona, default_depth=default_depth
@@ -260,7 +264,7 @@ class ResearchService:
 
         try:
             agent = self._agent_factory(
-                persona=resolved_persona, default_depth=scope, timeframe=tf
+                persona=resolved_persona, default_depth=scope, timeframe=timeframe
             )
             report = await asyncio.wait_for(
                 agent.research_topic(
@@ -335,9 +339,7 @@ class ResearchService:
         timeout_seconds = self._timeout_seconds(scope)
 
         try:
-            agent = self._agent_factory(
-                persona=resolved_persona, default_depth=scope, timeframe=tf
-            )
+            agent = self._agent_factory(persona=resolved_persona, default_depth=scope)
             report = await asyncio.wait_for(
                 agent.research_company_comprehensive(
                     symbol=symbol,
