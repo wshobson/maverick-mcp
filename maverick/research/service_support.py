@@ -12,6 +12,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any, Protocol, cast, get_args
 
+from maverick.research.providers.base import TIMEFRAME_DAYS
 from maverick.research.types import (
     InsufficientEvidenceError,
     ParallelProcessingInfo,
@@ -85,6 +86,17 @@ def normalize_persona(value: str | None) -> Persona:
     if value in _PERSONA_VALUES:
         return cast(Persona, value)
     return _DEFAULT_PERSONA
+
+
+def require_known_timeframe(value: str) -> str:
+    """Return `value`, or raise `ValueError` when it is not a timeframe the search providers know.
+    They skip the date filter for an unknown one, so the search would cover every date while the
+    report still named the window."""
+    if value.strip().lower() not in TIMEFRAME_DAYS:
+        raise ValueError(
+            f"Unknown timeframe {value!r}. Use one of: {', '.join(TIMEFRAME_DAYS)}."
+        )
+    return value
 
 
 def now_iso() -> str:

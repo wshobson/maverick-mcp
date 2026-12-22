@@ -580,6 +580,28 @@ async def test_default_agent_factory_picks_exa_by_default(monkeypatch):
     assert isinstance(client, service_module.ExaSearchProvider)
 
 
+@pytest.mark.parametrize("method", ["run_comprehensive", "analyze_sentiment"])
+@pytest.mark.parametrize("source", ["argument", "settings"])
+async def test_unknown_timeframe_is_rejected_before_searching(
+    configured_llm, method, source
+):
+    agent = FakeAgent(report=_fixture_report())
+    defaults = (
+        {"default_timeframe": "2w", "sentiment_default_timeframe": "2w"}
+        if source == "settings"
+        else {}
+    )
+    service = ResearchService(
+        settings=_configured_settings(**defaults),
+        agent_factory=lambda **_kw: agent,
+    )
+    kwargs = {"timeframe": "2w"} if source == "argument" else {}
+
+    with pytest.raises(ValueError, match="'2w'.*1d, 7d, 1w, 30d, 1m, 3m, 1y"):
+        await getattr(service, method)("AAPL outlook", **kwargs)
+    assert agent.calls == []
+
+
 @pytest.mark.parametrize(
     "call,exa_timeframe,searxng_range",
     [

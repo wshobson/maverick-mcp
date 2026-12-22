@@ -28,8 +28,7 @@ the PyPI name. v1.2.2 (2026-12-21) was the first version in the registry.
 2. Official MCP Registry publish via `mcp-publisher` (depends on step 3: the
    registry checks a label on the published image).
 3. GHCR image push (independent of step 1; can happen any time).
-4. Third-party registry submissions (Docker MCP Catalog, Smithery, Glama,
-   PulseMCP, mcp.so).
+4. Third-party registry submissions (Smithery, Glama, PulseMCP, mcp.so).
 5. Attach the `.mcpb` bundle to the latest GitHub release.
 
 Steps 1 and 3 are independent of each other. Step 2 needs step 3 done first.
