@@ -120,6 +120,7 @@ from maverick.research.service_support import (
     normalize_depth,
     normalize_persona,
     now_iso,
+    require_known_timeframe,
     themes,
     timeout_error,
     timeout_seconds_for,
@@ -249,7 +250,7 @@ class ResearchService:
             if max_sources is not None
             else self._settings.default_max_sources
         )
-        tf = timeframe or self._settings.default_timeframe
+        tf = require_known_timeframe(timeframe or self._settings.default_timeframe)
         timeout_seconds = self._timeout_seconds(scope)
 
         try:
@@ -400,7 +401,9 @@ class ResearchService:
 
         resolved_persona = normalize_persona(persona)
         scope = self._settings.sentiment_research_depth
-        tf = timeframe or self._settings.sentiment_default_timeframe
+        tf = require_known_timeframe(
+            timeframe or self._settings.sentiment_default_timeframe
+        )
         sources = self._settings.sentiment_research_max_sources
         timeout_seconds = self._timeout_seconds(scope)
 

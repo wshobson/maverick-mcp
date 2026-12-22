@@ -49,7 +49,7 @@ _BUDGET_FRACTION = 0.6
 _MAX_NON_TIMEOUT_FAILURES = 6
 
 # Research timeframe strings (tool parameters and `ResearchSettings` defaults).
-_TIMEFRAME_DAYS = {
+TIMEFRAME_DAYS = {
     "1d": 1,
     "7d": 7,
     "1w": 7,
@@ -188,7 +188,7 @@ class WebSearchProvider:
     def _timeframe_to_date(self, timeframe: str) -> str | None:
         """Return the UTC start date (`YYYY-MM-DD`) of a research timeframe, or
         `None` when the timeframe is unknown."""
-        days = _TIMEFRAME_DAYS.get(timeframe.strip().lower())
+        days = TIMEFRAME_DAYS.get(timeframe.strip().lower())
         if days is None:
             return None
         return (datetime.now(UTC) - timedelta(days=days)).date().isoformat()

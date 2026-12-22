@@ -128,7 +128,9 @@ search: `EXA_API_KEY` for Exa, `SEARXNG_BASE_URL` for SearXNG.
 ### Search window
 
 A `timeframe` passed to a tool limits the search to pages published in that
-window. `research_analyze_sentiment` always applies one, `1w` by default.
+window. `research_analyze_sentiment` always applies one, `1w` by default. The
+accepted values are `1d`, `7d`, `1w`, `30d`, `1m`, `3m` and `1y`; any other value,
+including one set through `RESEARCH_DEFAULT_TIMEFRAME`, returns an error.
 
 - **Exa** drops pages with no known publish date once a window is set. When no
   `timeframe` is passed, comprehensive and company research therefore search
@@ -226,7 +228,7 @@ Analyze market sentiment for a specific topic or sector.
 
 **Parameters**:
 - `topic` (str, required)
-- `timeframe` (str, optional, default: `1w`)
+- `timeframe` (str, optional, default: `1w`): see [Search window](#search-window)
 - `persona` (str, optional)
 
 Runs at a fixed `basic` depth, 8-source budget -- matching the legacy
