@@ -54,10 +54,10 @@ transfer request is on file with PyPI support (https://github.com/pypi/support/i
 on 2026-12-18 PyPI support started contacting the current owner. After the transfer: add the
 publisher on the project's own Publishing settings (owner `wshobson`,
 repository `maverick-mcp`, workflow `publish.yml`, environment `pypi`), then
-run `gh workflow run publish.yml --ref v1.2.2 -f confirm=publish`, which
-rebuilds the tag, publishes to PyPI, and re-pushes the `1.2.2` and `latest`
+run `gh workflow run publish.yml --ref v1.2.3 -f confirm=publish`, which
+rebuilds the tag, publishes to PyPI, and re-pushes the `1.2.3` and `latest`
 image tags. Its `publish-mcp-registry` job fails, because the registry does not
-accept the same version twice. Without `--ref v1.2.2` the run builds
+accept the same version twice. Without `--ref v1.2.3` the run builds
 `main`, which carries post-release changes under the same version number,
 and tags the image `main`. Until then the README must not point installs at
 the PyPI name. In the next release after the transfer, add a `pypi` package
@@ -78,11 +78,11 @@ as well.
      blank environment does not match and PyPI rejects the run as
      `invalid-publisher`.
 2. Start the workflow. For a new version, pushing its tag fires the tag
-   trigger (`git push origin vX.Y.Z`). The `v1.2.2` tag is already on
+   trigger (`git push origin vX.Y.Z`). The `v1.2.3` tag is already on
    GitHub, and pushing an existing tag again fires nothing, so dispatch the
    run against the tag instead:
    ```bash
-   gh workflow run publish.yml --repo wshobson/maverick-mcp --ref v1.2.2 -f confirm=publish
+   gh workflow run publish.yml --repo wshobson/maverick-mcp --ref v1.2.3 -f confirm=publish
    ```
 3. Watch the run: `gh run watch --repo wshobson/maverick-mcp`.
 
@@ -243,7 +243,7 @@ delisting on request but there is no self-service undo for most of these.
 make bundle   # builds dist/maverick-mcp.mcpb (thin bundle: launches the
               # PyPI package via uvx; requires uv + the PyPI publish first)
 npx @anthropic-ai/mcpb validate dist/manifest.json  # official validator
-gh release upload v1.2.2 dist/maverick-mcp.mcpb
+gh release upload v1.2.3 dist/maverick-mcp.mcpb
 ```
 
 The bundle vendors no code -- its manifest launches
