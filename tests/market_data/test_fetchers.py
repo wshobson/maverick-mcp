@@ -224,7 +224,7 @@ def _counting_sync(result):
         calls.append((kind, limit))
         return result
 
-    fn.calls = calls  # ty: ignore[unresolved-attribute]  # function attribute
+    fn.calls = calls  # ty: ignore[missing-attribute]  # function attribute
     return fn
 
 
@@ -235,7 +235,7 @@ def _raising_sync(exc: Exception):
         calls.append((kind, limit))
         raise exc
 
-    fn.calls = calls  # ty: ignore[unresolved-attribute]  # function attribute
+    fn.calls = calls  # ty: ignore[missing-attribute]  # function attribute
     return fn
 
 
@@ -574,7 +574,7 @@ def test_yfinance_tier_calls_download_fn_directly_not_batch_history():
         raise AssertionError("tier 2 must not call yf.batch_history")
 
     yf = YFinanceFetcher(download_fn=fake_download)
-    yf.batch_history = _must_not_be_called  # ty: ignore[invalid-assignment]  # instance method patch
+    yf.batch_history = _must_not_be_called
 
     tier2 = _build_yfinance_tier(yf._download_fn)
     result = tier2("gainers", 5)

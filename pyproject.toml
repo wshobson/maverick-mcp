@@ -47,7 +47,7 @@ dev = [
     "pytest-timeout>=2.4.0",
     "pytest-xdist>=3.8.0",
     "ruff>=0.15.14",
-    "ty>=0.0.43",
+    "ty>=1.5.0",
 ]
 backtesting = [
     "vectorbt>=1.1.0",
