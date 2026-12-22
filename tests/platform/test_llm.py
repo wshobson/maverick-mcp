@@ -54,7 +54,7 @@ def _stub_chat_class():
 def stub_openai(monkeypatch):
     stub_cls = _stub_chat_class()
     module = types.ModuleType("langchain_openai")
-    module.ChatOpenAI = stub_cls  # ty: ignore[unresolved-attribute]  # fake module attribute
+    module.ChatOpenAI = stub_cls  # ty: ignore[missing-attribute]  # fake module attribute
     monkeypatch.setitem(sys.modules, "langchain_openai", module)
     return stub_cls
 
@@ -63,7 +63,7 @@ def stub_openai(monkeypatch):
 def stub_anthropic(monkeypatch):
     stub_cls = _stub_chat_class()
     module = types.ModuleType("langchain_anthropic")
-    module.ChatAnthropic = stub_cls  # ty: ignore[unresolved-attribute]  # fake module attribute
+    module.ChatAnthropic = stub_cls  # ty: ignore[missing-attribute]  # fake module attribute
     monkeypatch.setitem(sys.modules, "langchain_anthropic", module)
     return stub_cls
 
