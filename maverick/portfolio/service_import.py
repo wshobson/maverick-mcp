@@ -182,7 +182,9 @@ class ImportServiceMixin:
             if skip.symbol is None or skip.reason == LOT_DETAIL_REASON:
                 continue
             try:
-                ticker = self._normalize_ticker(skip.symbol)
+                ticker = self._normalize_ticker(
+                    JOINED_CLASS_SHARES.get(skip.symbol.upper(), skip.symbol)
+                )
             except ValueError:
                 continue
             if ticker in rows:

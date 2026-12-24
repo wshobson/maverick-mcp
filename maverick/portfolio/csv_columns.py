@@ -44,6 +44,7 @@ _COLUMNS = {
     "currency": {"currency", "currencyprimary"},
     "detail": {"datadiscriminator", "levelofdetail"},
     "side": {"side"},
+    "account": {"clientaccountid", "accountid", "accountnumber"},
     "description": {"description", "investmentname", "name", "companyname"},
 }
 _TRANSACTION_COLUMNS = {
@@ -66,7 +67,6 @@ _OTHER_COLUMNS = {
     "marketvalue",
     "currentvalue",
     "totalvalue",
-    "accountnumber",
     "fundaccountnumber",
     "accountname",
     "fundname",

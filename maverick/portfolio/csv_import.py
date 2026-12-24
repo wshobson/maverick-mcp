@@ -88,6 +88,8 @@ class _Skip(Exception):
 
 # (line, trimmed cells, the header it falls under)
 _HoldingRow = tuple[int, list[str], Section]
+# (header line, account, symbol, currency)
+_HoldingKey = tuple[int, str, str, str]
 
 
 def _shown(cell: str) -> str:
@@ -213,8 +215,17 @@ def _cost_per_share(shares: Decimal, unit_cell: str, total_cell: str) -> Decimal
     )
 
 
+def _holding_key(cells: list[str], section: Section) -> _HoldingKey:
+    """What makes a row's position its own: one file can list a ticker in
+    several accounts, and a summary covers only the lots of its account."""
+    account, symbol, currency = (
+        section.cell(role, cells).upper() for role in ("account", "symbol", "currency")
+    )
+    return section.header_row, account, symbol, currency
+
+
 def _read_lot(
-    row: int, cells: list[str], section: Section, summaries: set[tuple[int, str]]
+    row: int, cells: list[str], section: Section, summaries: set[_HoldingKey]
 ) -> Lot:
     """Turn a row under a usable header into a `Lot`, or raise `_Skip`."""
     symbol = section.cell("symbol", cells).upper()
@@ -232,7 +243,7 @@ def _read_lot(
         _check_security_type(section.cell(column, cells), column)
     _check_symbol(symbol, section.cell("description", cells))
     is_lot = section.cell("detail", cells).lower() == "lot"
-    if is_lot and (section.header_row, symbol) in summaries:
+    if is_lot and _holding_key(cells, section) in summaries:
         raise _Skip(LOT_DETAIL_REASON)
     currency = section.cell("currency", cells).upper()
     if currency not in ("", "USD"):
@@ -258,11 +269,11 @@ def _read_lot(
     return Lot(row, JOINED_CLASS_SHARES.get(symbol, symbol), shares, cost)
 
 
-def _summary_symbols(rows: Iterable[_HoldingRow]) -> set[tuple[int, str]]:
-    """(header row, symbol) of each position that has a summary row, whose
-    tax lot rows would otherwise count the same shares again."""
+def _summary_keys(rows: Iterable[_HoldingRow]) -> set[_HoldingKey]:
+    """Each position that has a summary row, whose tax lot rows would
+    otherwise count the same shares again."""
     return {
-        (section.header_row, section.cell("symbol", cells).upper())
+        _holding_key(cells, section)
         for _, cells, section in rows
         if section.cell("detail", cells).lower() == "summary"
     }
@@ -327,7 +338,7 @@ def parse_positions_csv(text: str) -> ParsedPositions:
     if not usable:
         raise ValueError(explain_unusable(sections))
 
-    summaries = _summary_symbols(holdings)
+    summaries = _summary_keys(holdings)
     for row, cells, section in holdings:
         try:
             result.lots.append(_read_lot(row, cells, section, summaries))

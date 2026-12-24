@@ -318,6 +318,33 @@ async def test_a_partly_skipped_ticker_is_flagged(service):
     assert "AAPL" in warning and "MSFT" not in warning
 
 
+async def test_a_partly_skipped_class_share_without_its_dot_is_flagged(service):
+    result = await _import(service, f"{COST_HEADER}\nBRKB,10,400\nBRKB,5,--\n")
+
+    assert [p.ticker for p in result.positions] == ["BRK.B"]
+    assert len(result.warnings) == 1
+    assert "BRK.B is incomplete: line 3" in result.warnings[0]
+
+
+@pytest.mark.parametrize("account", ["ClientAccountID", "Account Number", "AccountId"])
+async def test_a_summary_hides_tax_lots_only_in_its_own_account(service, account):
+    text = (
+        f"{account},Symbol,Quantity,CostBasisPrice,LevelOfDetail\n"
+        "U1,AAPL,10,100,SUMMARY\n"
+        "U1,AAPL,10,100,LOT\n"
+        "U2,AAPL,5,160,LOT\n"
+    )
+
+    result = await _import(service, text)
+
+    assert [(p.shares, p.average_cost_basis, p.rows) for p in result.positions] == [
+        (Decimal(15), Decimal(120), [2, 4])
+    ]
+    assert [(s.row, s.reason) for s in result.skipped] == [
+        (3, service_import.LOT_DETAIL_REASON)
+    ]
+
+
 async def test_skipped_tax_lots_do_not_flag_the_ticker(service):
     result = await _import(service, csv_samples.IBKR_ACTIVITY, confirm=False)
 
