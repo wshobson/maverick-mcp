@@ -23,8 +23,46 @@ async def backtesting_run_ml_strategy_backtest(
     learning_rate: float = 0.01,
     adaptation_method: str = "gradient",
 ) -> dict[str, Any]:
-    """Run a backtest using an ML-enhanced strategy (ml_predictor, adaptive, ensemble, or
-    regime_aware)."""
+    """Test a machine learning or combined strategy on the latest part of a price range.
+
+    The first `train_ratio` of the days is for training and only the rest is traded,
+    so `metrics`, `trades`, `equity_curve`, and `drawdown_series` cover the test days
+    alone. `ml_metrics` has training details. Returns, drawdowns, and win rate are
+    fractions. The series are cut to 60 points and `trades` to the first 20 of
+    `trades_total`.
+
+    For the strategies in backtesting_list_strategies use backtesting_run_backtest.
+    To see only how a model fits, use backtesting_train_ml_predictor. To combine
+    strategies that you choose, use backtesting_create_strategy_ensemble.
+
+    Needs at least 200 daily prices, with 100 for training and 50 for testing, or it
+    returns an error. The model is trained again on each call and is not saved.
+    Trades pay a 0.1 percent fee and 0.1 percent slippage on each buy and sell by
+    default. Prices come from Yahoo Finance and are saved in the local price cache.
+
+    Args:
+        symbol: Stock or ETF symbol, for example AAPL, SPY, or BRK.B.
+        strategy_type: "ml_predictor" trades a random forest's forecast of 5-day
+            moves above 2 percent. "regime_aware" switches between three SMA
+            crossovers by market regime. "ensemble" trades when a 10/20-day and a
+            5/15-day SMA crossover agree. "adaptive" (or "online_learning")
+            currently gives the same trades as a plain 10/20-day SMA crossover.
+            Default "ml_predictor".
+        start_date: First day of prices as YYYY-MM-DD. Default: 730 days before
+            end_date.
+        end_date: Last day of prices as YYYY-MM-DD. Default: today.
+        initial_capital: Starting cash in the price currency. Default 10000.
+        train_ratio: Fraction of the days used for training, between 0 and 1. For
+            "ensemble" and "adaptive", which do not train, it only sets where
+            testing starts. Default 0.8.
+        model_type: Only "random_forest" is supported. For "ml_predictor".
+        n_estimators: Number of trees, for "ml_predictor". More take longer. Default
+            100.
+        max_depth: Most levels in each tree, for "ml_predictor". Default: no limit.
+        learning_rate: For "adaptive". Currently has no effect on the result.
+        adaptation_method: "gradient" or "random_search", for "adaptive". Currently
+            has no effect on the result.
+    """
     try:
         service = require_service()
         result = await service.run_ml_strategy_backtest(
@@ -56,7 +94,38 @@ async def backtesting_train_ml_predictor(
     max_depth: int | None = None,
     min_samples_split: int = 2,
 ) -> dict[str, Any]:
-    """Train a random-forest ML predictor model for trading signals."""
+    """Fit a random forest to one symbol's prices and report how it fits.
+
+    Labels each day by the return over the next `target_periods` days: 2 (buy) above
+    `return_threshold`, 0 (sell) below its negative, and 1 (hold) between. Returns
+    `training_metrics` with `train_accuracy` (0 to 1), the number of samples and
+    features, `target_distribution` (days per label), and `feature_importance`
+    (shares that add up to 1).
+
+    The model is not saved, and the tool returns no signals or forecasts. Use it to
+    see which features matter and how many days fall under each label.
+    `train_accuracy` is measured on the days the model learned from and is usually
+    close to 1 with the default settings, so it does not show that the model
+    predicts well. To test a model on days it has not seen, use
+    backtesting_run_ml_strategy_backtest, which trains its own.
+
+    Needs at least 200 daily prices, or it returns an error. Prices come from Yahoo
+    Finance and are saved in the local price cache.
+
+    Args:
+        symbol: Stock or ETF symbol, for example AAPL, SPY, or BRK.B.
+        start_date: First day of prices as YYYY-MM-DD. Default: 730 days before
+            end_date.
+        end_date: Last day of prices as YYYY-MM-DD. Default: today.
+        model_type: Only "random_forest" is supported.
+        target_periods: Trading days ahead that each label looks. Default 5.
+        return_threshold: Return that counts as a buy or, when negative, a sell, as
+            a fraction. Default 0.02 (2 percent).
+        n_estimators: Number of trees. More take longer. Default 100.
+        max_depth: Most levels in each tree. Default: no limit.
+        min_samples_split: Fewest samples a tree node needs before it can split, at
+            least 2. Default 2.
+    """
     try:
         service = require_service()
         result = await service.train_ml_predictor(
@@ -83,18 +152,37 @@ async def backtesting_analyze_market_regimes(
     n_regimes: int = 3,
     lookback_period: int = 50,
 ) -> dict[str, Any]:
-    """Analyze market regimes (bear/sideways/bull) for a symbol using ML methods.
+    """Sort a symbol's past days into market regimes and report the current one.
 
-    `method="hmm"` (the default) fits an `sklearn.mixture.GaussianMixture`,
-    not a genuine Hidden Markov Model -- the name is kept for backward
-    compatibility. `method="kmeans"` is real k-means clustering;
-    `method="threshold"` is a zero-model rule-based classifier. The returned
-    `method` field reports what was actually used, which can differ from the
-    request if there wasn't enough history to fit a statistical model
-    (silently falls back to "threshold"). Each history entry's
-    `probabilities` are the fitted model's real posterior when one exists,
-    otherwise an honest one-hot at the assigned regime -- never a fabricated
-    uniform distribution."""
+    Returns `current_regime` as a number, the percent of days (0 to 100) in each
+    regime, average length in trading days, number of switches, and the last 20 days
+    with probabilities.
+
+    Read `method` in the result first, because it can differ from your request:
+    - "threshold" applies fixed rules to the 20-day trend and volatility: 0 is
+      falling and volatile, 2 is rising and calm, and 1 is anything else.
+    - "hmm" (a Gaussian mixture, not a true hidden Markov model) and "kmeans" find
+      groups of similar days. Their numbers have no fixed meaning, so ignore the
+      bear and bull labels in `regime_names`.
+
+    The default one-year range is too short for "hmm" and "kmeans", and "threshold"
+    is then used without a warning. Set start_date at least 18 months back for them.
+    To test trades based on regimes, use backtesting_run_ml_strategy_backtest with
+    "regime_aware". Prices come from Yahoo Finance and are saved in the local price
+    cache.
+
+    Args:
+        symbol: Stock or ETF symbol, for example AAPL, SPY, or BRK.B.
+        start_date: First day of prices as YYYY-MM-DD. Default: 365 days before
+            end_date.
+        end_date: Last day of prices as YYYY-MM-DD. Default: today.
+        method: "hmm", "kmeans", or "threshold". Any other name is an error. Default
+            "hmm".
+        n_regimes: Number of regimes for "hmm" and "kmeans". Default 3. Keep 3 when
+            "threshold" is used, because its rules always give three.
+        lookback_period: Trading days of prices used to sort each day. Use at least
+            20. The range must hold 50 more days than this. Default 50.
+    """
     try:
         service = require_service()
         result = await service.analyze_market_regimes(
@@ -118,7 +206,41 @@ async def backtesting_create_strategy_ensemble(
     end_date: str | None = None,
     initial_capital: float = 10000.0,
 ) -> dict[str, Any]:
-    """Create and backtest a weighted ensemble of base strategies across multiple symbols."""
+    """Test a weighted vote of several rule-based strategies on up to five symbols.
+
+    Buys or sells when strategies with more than half of the weight give the same
+    signal on the same day. Returns `ensemble_summary` (average return and number of
+    trades), `individual_results` with metrics, trades, and weights for each symbol,
+    and `skipped_symbols` with reasons. Returns, drawdowns, and weights are
+    fractions. `final_strategy_weights` and `strategy_performance_analysis` describe
+    only the last symbol tested.
+
+    Use this to trade strategies together. To rank them separately use
+    backtesting_compare_strategies. To test one strategy on more than five symbols
+    use backtesting_backtest_portfolio.
+
+    Nothing is saved, so other tools cannot use the ensemble. Symbols after the
+    first five, with fewer than 100 daily prices, or with no data are skipped, and
+    the call fails only if none is left. Trades pay a 0.1 percent fee and 0.1
+    percent slippage on each buy and sell by default. Prices come from Yahoo Finance
+    and are saved in the local price cache.
+
+    Args:
+        symbols: Stock or ETF symbols, for example ["AAPL", "MSFT", "SPY"]. Only the
+            first five are tested.
+        base_strategies: Strategy names from backtesting_list_strategies, each used
+            with its default settings. An unknown name is an error. Default:
+            sma_cross, rsi, and macd.
+        weighting_method: "performance" favors strategies with a better recent Sharpe
+            ratio, "volatility" favors steadier ones, and "equal" treats them alike.
+            Weights are reset every 20 trading days from the last 50. Default
+            "performance". Any other value acts as "equal".
+        start_date: First day of prices as YYYY-MM-DD. Default: 365 days before
+            end_date.
+        end_date: Last day of prices as YYYY-MM-DD. Default: today.
+        initial_capital: Starting cash for each symbol in the price currency.
+            Default 10000.
+    """
     try:
         service = require_service()
         result = await service.create_strategy_ensemble(

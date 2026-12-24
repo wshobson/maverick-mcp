@@ -239,7 +239,7 @@ layers = [
 name = "Portfolio layers are forward-only"
 type = "layers"
 layers = [
-    "maverick.portfolio.tools : maverick.portfolio.tools_journal : maverick.portfolio.tools_import",
+    "maverick.portfolio.tools : maverick.portfolio.tools_journal : maverick.portfolio.tools_import : maverick.portfolio.tools_risk : maverick.portfolio.tools_watchlist",
     "maverick.portfolio.service : maverick.portfolio.service_risk : maverick.portfolio.service_watchlist : maverick.portfolio.service_journal : maverick.portfolio.service_import",
     "maverick.portfolio.analysis | maverick.portfolio.risk",
     "maverick.portfolio.data | maverick.portfolio.ledger | maverick.portfolio.watchlist | maverick.portfolio.journal | maverick.portfolio.csv_import",
@@ -262,7 +262,7 @@ layers = [
 name = "Backtesting layers are forward-only"
 type = "layers"
 layers = [
-    "maverick.backtesting.tools : maverick.backtesting.tools_ml : maverick.backtesting.tools_support",
+    "maverick.backtesting.tools : maverick.backtesting.tools_ml : maverick.backtesting.tools_strategies : maverick.backtesting.tools_support",
     "maverick.backtesting.service : maverick.backtesting.service_ml : maverick.backtesting.service_walk_forward : maverick.backtesting.service_support",
     "maverick.backtesting.engine | maverick.backtesting.optimization | maverick.backtesting.analysis | maverick.backtesting.strategies",
     "maverick.backtesting.config",
@@ -302,7 +302,7 @@ forbidden_modules = ["maverick.market_data", "maverick.screening", "maverick.por
 [[tool.importlinter.contracts]]
 name = "Backtesting service and tools never import screening or portfolio"
 type = "forbidden"
-source_modules = ["maverick.backtesting.service", "maverick.backtesting.service_ml", "maverick.backtesting.service_walk_forward", "maverick.backtesting.service_support", "maverick.backtesting.tools", "maverick.backtesting.tools_ml", "maverick.backtesting.tools_support"]
+source_modules = ["maverick.backtesting.service", "maverick.backtesting.service_ml", "maverick.backtesting.service_walk_forward", "maverick.backtesting.service_support", "maverick.backtesting.tools", "maverick.backtesting.tools_ml", "maverick.backtesting.tools_strategies", "maverick.backtesting.tools_support"]
 forbidden_modules = ["maverick.screening", "maverick.portfolio"]
 
 [[tool.importlinter.contracts]]

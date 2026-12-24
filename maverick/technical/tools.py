@@ -6,7 +6,7 @@ from fastmcp import FastMCP
 
 from maverick.technical.service import TechnicalService
 
-_READ_ONLY_ANNOTATIONS = {"read_only_hint": True}
+_READ_ONLY_ANNOTATIONS = {"read_only_hint": True, "open_world_hint": True}
 
 _service: TechnicalService | None = None
 
@@ -31,9 +31,31 @@ def _require_service() -> TechnicalService:
 async def technical_get_rsi_analysis(
     ticker: str, period: int | None = None, days: int | None = None
 ) -> dict[str, Any]:
-    """RSI reading and signal label for `ticker`.
+    """Get the latest RSI (relative strength index) reading for one ticker.
 
-    `period`/`days` left `None` fall back to `TechnicalSettings` defaults.
+    Returns `current` (0 to 100), `period`, `signal`, and a one-sentence
+    `description`. `signal` is "overbought" above 70 and "oversold" below 30.
+    Between those it is "bullish" above 50 and "bearish" at 50 or below. This is
+    a single reading, not a series.
+
+    Use this when you need only RSI, or a period other than 14 days. For a
+    general look at a stock call technical_get_full_technical_analysis once; it
+    includes the same 14-day RSI and the date of the newest bar.
+
+    RSI is calculated here from daily closes adjusted for splits and dividends,
+    with Wilder's smoothing. While the market is open the newest bar is
+    unfinished, so the reading can still change. Prices come from Yahoo through
+    the same cache as market_data_get_price_history, so the ticker also joins
+    the "local" screening universe. An unknown ticker, or one with fewer bars
+    than `period`, returns an error.
+
+    Args:
+        ticker: Stock, ETF, or US index symbol, such as AAPL, BRK.B, or ^GSPC.
+        period: Number of daily bars in the calculation, 2 or more. Default 14.
+            A shorter period reacts faster to price changes.
+        days: Calendar days of price history to load. Default 400, and lower
+            values are raised to 400. Raise it only for a `period` above about
+            250.
     """
     try:
         service = _require_service()
@@ -53,9 +75,33 @@ async def technical_get_macd_analysis(
     signal_period: int | None = None,
     days: int | None = None,
 ) -> dict[str, Any]:
-    """MACD reading, signal label, and crossover state for `ticker`.
+    """Get the latest MACD values and any new crossover for one ticker.
 
-    Any period left `None` falls back to its `TechnicalSettings` default.
+    Returns `macd` (fast average minus slow average), `signal_line` (an average
+    of `macd`), and `histogram` (`macd` minus `signal_line`), in the ticker's
+    price units, so they are not comparable between stocks. `indicator_signal`
+    is "bullish" when `macd` is above the signal line, "bearish" below it, and
+    "neutral" when equal. `crossover` says whether `macd` crossed the signal
+    line on the newest daily bar; an earlier cross reads "no recent crossover".
+
+    Use this when you need only MACD, or other periods than 12, 26, and 9. For a
+    general look at a stock call technical_get_full_technical_analysis once,
+    which includes the default MACD.
+
+    Averages are exponential, on daily closes adjusted for splits and dividends.
+    The newest bar is unfinished while the market is open. Prices come from
+    Yahoo through the same cache as market_data_get_price_history, so the ticker
+    also joins the "local" screening universe. An unknown ticker, or one with
+    too few bars, returns an error.
+
+    Args:
+        ticker: Stock, ETF, or US index symbol, such as AAPL, BRK.B, or ^GSPC.
+        fast_period: Daily bars in the fast average. Default 12. If it is larger
+            than `slow_period`, the two are swapped.
+        slow_period: Daily bars in the slow average. Default 26.
+        signal_period: Daily bars in the signal line's average. Default 9.
+        days: Calendar days of price history to load. Default 400, and lower
+            values are raised to 400. Raise it only for very long periods.
     """
     try:
         service = _require_service()
@@ -77,10 +123,30 @@ async def technical_get_macd_analysis(
 async def technical_get_support_resistance(
     ticker: str, days: int | None = None
 ) -> dict[str, Any]:
-    """Observed low/high range for `ticker`, a support/resistance heuristic.
+    """Get the lowest low and highest high of a recent window as support and resistance.
 
-    `days` selects calendar history; `None` uses `sr_lookback` bars (default 30).
-    Returns the method and number of bars used, without synthetic price levels.
+    Returns `support` and `resistance`, each a list with one price: the lowest
+    low and the highest high in the window. `bars_analyzed` is the number of
+    trading days used, and `method` is always "observed_range". This is the
+    plain price range. It does not look for pivots or several levels, and it
+    does not predict anything.
+
+    Use this when you need only these levels, or for a stock with under 200 days
+    of history, which technical_get_full_technical_analysis rejects. That tool
+    returns the same levels together with trend and momentum indicators, so do
+    not call both.
+
+    Prices are in the ticker's own currency, adjusted for splits and dividends,
+    and today's unfinished bar counts. They come from Yahoo through the same
+    cache as market_data_get_price_history, so the ticker also joins the "local"
+    screening universe. An unknown ticker, or a window without a trading day,
+    returns an error.
+
+    Args:
+        ticker: Stock, ETF, or US index symbol, such as AAPL, BRK.B, or ^GSPC.
+        days: Length of the window in calendar days up to today, 1 or more, for
+            example 90 or 365. Default: the last 30 trading days, which is about
+            six weeks.
     """
     try:
         service = _require_service()
@@ -96,10 +162,34 @@ async def technical_get_support_resistance(
 async def technical_get_full_technical_analysis(
     ticker: str, days: int | None = None
 ) -> dict[str, Any]:
-    """Full technical analysis for `ticker`: trend, outlook, and every indicator.
+    """Analyze one ticker's trend, momentum, volatility, and volume in one call.
 
-    Levels use the requested calendar `days`, or 30 trailing bars by default.
-    Indicators fetch additional history for warm-up.
+    Returns `current_price` (newest daily close), `outlook` ("strongly bullish"
+    to "strongly bearish"), `trend` (score, direction, ADX), `rsi` (14 days),
+    `macd` (12, 26, 9), `stochastic` (14, 3, 3), `bollinger` (20 days, 2
+    standard deviations), `volume` against its 10-day average, and `levels`
+    (support and resistance). `analysis_metadata.as_of` is the date of the
+    newest bar, which is unfinished while the market is open.
+
+    `trend.score` counts how many of 7 checks pass, such as the close above its
+    50-day average. 5 or more is bullish and 2 or fewer bearish. `outlook`
+    combines trend, RSI, MACD, and stochastic by fixed rules. It sums up past
+    prices and does not forecast.
+
+    Start here for a general look at a stock. Use technical_get_rsi_analysis or
+    technical_get_macd_analysis only for other periods or a single reading, and
+    technical_get_support_resistance for levels alone.
+
+    Needs 200 daily bars, so a recent listing returns an error; the other
+    technical tools can still work for it. Prices come from Yahoo through the
+    same cache as market_data_get_price_history, so the ticker also joins the
+    "local" screening universe.
+
+    Args:
+        ticker: Stock, ETF, or US index symbol, such as AAPL, BRK.B, or ^GSPC.
+        days: Window for `levels` in calendar days, 1 or more. Default: the last
+            30 trading days. The indicators always use at least 400 calendar
+            days of history, whatever this is.
     """
     try:
         service = _require_service()
@@ -112,14 +202,14 @@ async def technical_get_full_technical_analysis(
 
 
 _TOOLS = (
-    technical_get_rsi_analysis,
-    technical_get_macd_analysis,
-    technical_get_support_resistance,
-    technical_get_full_technical_analysis,
+    (technical_get_rsi_analysis, "Get RSI analysis"),
+    (technical_get_macd_analysis, "Get MACD analysis"),
+    (technical_get_support_resistance, "Get support and resistance"),
+    (technical_get_full_technical_analysis, "Get full technical analysis"),
 )
 
 
 def register(mcp: FastMCP) -> None:
     """Register all four technical tools on `mcp`, all honestly read-only."""
-    for fn in _TOOLS:
-        mcp.tool(name=fn.__name__, annotations=_READ_ONLY_ANNOTATIONS)(fn)
+    for fn, title in _TOOLS:
+        mcp.tool(name=fn.__name__, title=title, annotations=_READ_ONLY_ANNOTATIONS)(fn)

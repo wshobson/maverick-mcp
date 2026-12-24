@@ -18,11 +18,32 @@ from maverick.research import research_extra_available
 from maverick.research import tools as research_tools
 from maverick.screening import tools as screening_tools
 from maverick.screening.service import ScreeningService
-from maverick.server import prompts
+from maverick.server import health, prompts
 from maverick.technical import tools as technical_tools
 from maverick.technical.service import TechnicalService
 
 _SERVER_NAME = "maverick-mcp"
+
+# Sent to every client on connect, before it reads any tool description.
+_INSTRUCTIONS = """\
+MaverickMCP answers questions about stocks and keeps a portfolio, watchlists, \
+and a trade journal in a local database. Market data comes from Yahoo Finance: \
+it can be delayed, and it needs no API key. This server never places orders, \
+and its results are information, not financial advice.
+
+Tool names start with their area:
+- market_data_: quotes, price history, fundamentals, options, earnings, news, \
+financial statements, insider trades, SEC filings, and analyst ratings.
+- technical_: indicators for one ticker. Use \
+technical_get_full_technical_analysis for an overall view.
+- screening_: finds stocks. Call screening_run_screens first. The \
+screening_get_ tools only read the results it saved.
+- portfolio_: positions, risk, position sizing, watchlists, and the journal.
+- backtesting_ and research_: present only when those extras are installed.
+
+Use ticker symbols such as AAPL, BRK.B, or VOD.L. When a call fails, the \
+result's `error` field says why and often what to do next.
+"""
 
 
 def build_server() -> FastMCP:
@@ -65,7 +86,9 @@ def build_server() -> FastMCP:
     technical = TechnicalService(market_data)
     journal = JournalService(engine)
 
-    mcp = FastMCP(name=_SERVER_NAME, version=maverick.__version__)
+    mcp = FastMCP(
+        name=_SERVER_NAME, instructions=_INSTRUCTIONS, version=maverick.__version__
+    )
 
     market_data_tools.configure(market_data)
     market_data_tools.register(mcp)
@@ -92,5 +115,6 @@ def build_server() -> FastMCP:
     research_tools.register(mcp)
 
     prompts.register(mcp)
+    health.register(mcp, engine)
 
     return mcp

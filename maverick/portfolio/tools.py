@@ -6,7 +6,12 @@ from typing import Any
 
 from fastmcp import FastMCP
 
-from maverick.portfolio import tools_import, tools_journal
+from maverick.portfolio import (
+    tools_import,
+    tools_journal,
+    tools_risk,
+    tools_watchlist,
+)
 from maverick.portfolio.service import PortfolioService
 from maverick.portfolio.service_journal import JournalService
 from maverick.portfolio.tools_import import portfolio_import_positions
@@ -17,37 +22,48 @@ from maverick.portfolio.tools_journal import (
     portfolio_journal_list_trades,
     portfolio_journal_review,
 )
+from maverick.portfolio.tools_risk import (
+    portfolio_check_position_risk,
+    portfolio_compare_tickers,
+    portfolio_correlation_analysis,
+    portfolio_get_regime_adjusted_sizing,
+    portfolio_get_risk_alerts,
+    portfolio_get_risk_dashboard,
+    portfolio_risk_adjusted_analysis,
+)
+from maverick.portfolio.tools_watchlist import (
+    portfolio_watchlist_add,
+    portfolio_watchlist_brief,
+    portfolio_watchlist_create,
+    portfolio_watchlist_list,
+    portfolio_watchlist_remove,
+)
 
-_READ_ONLY_ANNOTATIONS = {"read_only_hint": True}
-_ADD_ANNOTATIONS = {
+# `open_world_hint` is True for tools that can call Yahoo Finance, and False for
+# tools that only touch the local database.
+_ONLINE_READ_ANNOTATIONS = {"read_only_hint": True, "open_world_hint": True}
+_LOCAL_READ_ANNOTATIONS = {"read_only_hint": True, "open_world_hint": False}
+_LOCAL_ADD_ANNOTATIONS = {
     "read_only_hint": False,
     "destructive_hint": False,
     "idempotent_hint": False,
+    "open_world_hint": False,
 }
+# Adding a position looks up its sector.
+_ADD_POSITION_ANNOTATIONS = {**_LOCAL_ADD_ANNOTATIONS, "open_world_hint": True}
 # Idempotent, unlike the adds: an import skips tickers already held.
-_IMPORT_ANNOTATIONS = {
-    "read_only_hint": False,
-    "destructive_hint": False,
-    "idempotent_hint": True,
-}
+_IMPORT_ANNOTATIONS = {**_ADD_POSITION_ANNOTATIONS, "idempotent_hint": True}
 _REMOVE_ANNOTATIONS = {
     "read_only_hint": False,
     "destructive_hint": True,
     "idempotent_hint": False,
+    "open_world_hint": False,
 }
-_CLEAR_ANNOTATIONS = {
-    "read_only_hint": False,
-    "destructive_hint": True,
-    "idempotent_hint": True,
-}
+_CLEAR_ANNOTATIONS = {**_REMOVE_ANNOTATIONS, "idempotent_hint": True}
 # A watchlist remove deletes every matching row in one call, so repeat calls
 # for the same (watchlist_id, symbol) are a no-op after the first --
 # idempotent, unlike partial-shares `portfolio_remove_position`.
-_WATCHLIST_REMOVE_ANNOTATIONS = {
-    "read_only_hint": False,
-    "destructive_hint": True,
-    "idempotent_hint": True,
-}
+_WATCHLIST_REMOVE_ANNOTATIONS = {**_REMOVE_ANNOTATIONS, "idempotent_hint": True}
 
 _service: PortfolioService | None = None
 
@@ -70,6 +86,8 @@ def configure(
     global _service
     _service = service
     tools_import.configure(service)
+    tools_risk.configure(service)
+    tools_watchlist.configure(service)
     tools_journal.configure(journal_service)
 
 
@@ -88,7 +106,39 @@ async def portfolio_add_position(
     user_id: str = "default",
     portfolio_name: str = "My Portfolio",
 ) -> dict[str, Any]:
-    """Add (or average into) a position in `portfolio_name`."""
+    """Record a stock or ETF purchase in the local portfolio.
+
+    Use this for one purchase, or to add shares to a ticker already held. It only
+    keeps a record and never sends an order to a broker. For a file with several
+    holdings use portfolio_import_positions. To log a trade with its reason and exit
+    use portfolio_journal_add_trade, which does not change the portfolio.
+
+    If the ticker is already held, the purchase is averaged in: the new average cost
+    is total cost divided by total shares, and the earlier purchase date and the first
+    notes are kept. Every call adds shares, so do not repeat one that succeeded. To
+    correct a mistake, remove the whole position with portfolio_remove_position and
+    enter it again.
+
+    Returns `position`: ticker, shares, average cost per share, total cost, purchase
+    date, notes, and sector. Shares and costs are decimal strings. The sector is
+    looked up on Yahoo Finance and is null when none is found. The ticker is not
+    checked, so a mistyped one is saved.
+
+    Args:
+        ticker: Stock or ETF symbol, for example AAPL, SPY, or BRK.B. Symbols with an
+            exchange suffix, such as VOD.L, are rejected.
+        shares: Number of shares bought, above 0 and at most 1,000,000,000. Fractions
+            are allowed.
+        purchase_price: Price paid per share, not the total, in US dollars. Above 0
+            and at most 1,000,000.
+        purchase_date: Date bought, as YYYY-MM-DD. Default: today.
+        notes: Free text to keep with the position. Ignored when the ticker is already
+            held. Default: none.
+        user_id: Label for the owner of the portfolio, matched exactly. Default
+            "default". It is not a login.
+        portfolio_name: Portfolio name, matched exactly, including upper and lower
+            case. Default "My Portfolio". It is created if it does not exist.
+    """
     try:
         service = _require_service()
         position = await service.add_position(
@@ -109,7 +159,31 @@ async def portfolio_get_my_portfolio(
     user_id: str = "default",
     portfolio_name: str = "My Portfolio",
 ) -> dict[str, Any]:
-    """Full portfolio snapshot: every position plus live-priced metrics."""
+    """List every saved position with its current price and profit or loss.
+
+    Use this for "what do I own" and "how are my holdings doing". For sector
+    concentration and value at risk use portfolio_get_risk_dashboard. To check the
+    holdings against risk limits use portfolio_get_risk_alerts.
+
+    Returns `positions`, each with ticker, shares, average cost, total cost, purchase
+    date, notes, sector, current price, current value, and unrealized profit or loss
+    in dollars and percent (shares and costs are decimal strings); `metrics`, with
+    total invested, total value, profit or loss, and number of positions; and
+    `sector_exposure`, each sector's share of total value as a fraction (0.25 is 25
+    percent).
+
+    Positions are what the user recorded here, not a live brokerage account. Prices
+    come from Yahoo Finance, can be delayed, and are cached for about a minute. If a
+    price cannot be fetched, that position's price fields are null and the totals
+    count it at average cost.
+
+    Args:
+        user_id: Label for the owner of the portfolio, matched exactly. Default
+            "default". It is not a login.
+        portfolio_name: Portfolio name, matched exactly, including upper and lower
+            case. Default "My Portfolio". A name with no saved positions returns
+            success and an empty list.
+    """
     try:
         service = _require_service()
         snapshot = await service.get_portfolio(user_id, portfolio_name)
@@ -126,7 +200,31 @@ async def portfolio_remove_position(
     user_id: str = "default",
     portfolio_name: str = "My Portfolio",
 ) -> dict[str, Any]:
-    """Remove `shares` from `ticker` (or the entire position when omitted)."""
+    """Remove some or all shares of one holding from the local portfolio.
+
+    Without `shares`, or with more shares than are held, the whole position is deleted
+    with its cost, purchase date, and notes. There is no undo. Removing part of a
+    holding leaves its average cost per share unchanged. Repeating a partial removal
+    removes more shares.
+
+    Use this to record a sale or fix a mistaken entry. It never sends an order to a
+    broker, and it does not record a sale price or realized profit. For a trade logged
+    in the journal, save the result with portfolio_journal_close_trade. To delete
+    every position use portfolio_clear_portfolio.
+
+    Returns `ticker`, `shares_removed`, and `position_fully_closed`. A ticker that is
+    not held returns an error and changes nothing.
+
+    Args:
+        ticker: Symbol of the holding, as portfolio_get_my_portfolio shows it.
+        shares: Number of shares to remove, above 0. Fractions are allowed. Default:
+            the whole position.
+        user_id: Label for the owner of the portfolio, matched exactly. Default
+            "default". It is not a login.
+        portfolio_name: Portfolio name, matched exactly, including upper and lower
+            case. Default "My Portfolio". A name with no saved positions returns an
+            error.
+    """
     try:
         service = _require_service()
         result = await service.remove_position(
@@ -147,7 +245,26 @@ async def portfolio_clear_portfolio(
     user_id: str = "default",
     portfolio_name: str = "My Portfolio",
 ) -> dict[str, Any]:
-    """Remove every position from `portfolio_name`. Requires `confirm=True`."""
+    """Delete every position in one portfolio.
+
+    This is permanent: there is no undo and no backup. Show the user what
+    portfolio_get_my_portfolio returns, and call this with `confirm=True` only after
+    they agree. Without it, nothing is deleted and the call returns an error.
+
+    Only the positions in the named portfolio are deleted. Other portfolios,
+    watchlists, and the trade journal stay, and nothing is sold at a broker. To delete
+    or reduce one holding use portfolio_remove_position.
+
+    Returns `positions_cleared`, the number of positions deleted.
+
+    Args:
+        confirm: Must be True to delete. Default False, which only returns an error.
+        user_id: Label for the owner of the portfolio, matched exactly. Default
+            "default". It is not a login.
+        portfolio_name: Portfolio name, matched exactly, including upper and lower
+            case. Default "My Portfolio". A name with no saved positions returns
+            success with 0 cleared.
+    """
     if not confirm:
         return {
             "status": "error",
@@ -157,224 +274,6 @@ async def portfolio_clear_portfolio(
         service = _require_service()
         count = await service.clear_portfolio(user_id, portfolio_name)
         return {"status": "success", "positions_cleared": count}
-    except Exception as exc:
-        return {"status": "error", "error": str(exc)}
-
-
-async def portfolio_risk_adjusted_analysis(
-    ticker: str,
-    risk_level: float = 50.0,
-    user_id: str = "default",
-    portfolio_name: str = "My Portfolio",
-) -> dict[str, Any]:
-    """ATR-based position sizing/stop/target for `ticker`, plus an
-    existing-position block if `portfolio_name` already holds it."""
-    try:
-        service = _require_service()
-        result = await service.risk_adjusted_analysis(
-            user_id, portfolio_name, ticker, risk_level
-        )
-        payload = result.model_dump(mode="json")
-        payload["status"] = "success"
-        return payload
-    except Exception as exc:
-        return {"status": "error", "error": str(exc)}
-
-
-async def portfolio_compare_tickers(
-    tickers: list[str] | None = None,
-    days: int | None = None,
-    user_id: str = "default",
-    portfolio_name: str = "My Portfolio",
-) -> dict[str, Any]:
-    """Side-by-side comparison of `tickers`, or of `portfolio_name`'s
-    holdings when `tickers` is omitted (requires >= 2 holdings)."""
-    try:
-        service = _require_service()
-        result = await service.compare_tickers(user_id, portfolio_name, tickers, days)
-        payload = result.model_dump(mode="json")
-        payload["status"] = "success"
-        return payload
-    except Exception as exc:
-        return {"status": "error", "error": str(exc)}
-
-
-async def portfolio_correlation_analysis(
-    tickers: list[str] | None = None,
-    days: int | None = None,
-    user_id: str = "default",
-    portfolio_name: str = "My Portfolio",
-) -> dict[str, Any]:
-    """Correlation matrix and diversification metrics for `tickers`, or for
-    `portfolio_name`'s holdings when `tickers` is omitted (requires >= 2
-    holdings)."""
-    try:
-        service = _require_service()
-        result = await service.correlation_analysis(
-            user_id, portfolio_name, tickers, days
-        )
-        payload = result.model_dump(mode="json")
-        payload["status"] = "success"
-        return payload
-    except Exception as exc:
-        return {"status": "error", "error": str(exc)}
-
-
-async def portfolio_get_risk_dashboard(
-    user_id: str = "default",
-    portfolio_name: str = "My Portfolio",
-) -> dict[str, Any]:
-    """Full risk dashboard for `portfolio_name`: total value, sector
-    concentration, parametric VaR (95/99), and total unrealized P&L."""
-    try:
-        service = _require_service()
-        result = await service.get_risk_dashboard(user_id, portfolio_name)
-        if result.position_count == 0:
-            return {
-                "status": "empty",
-                "message": f"No positions found in portfolio '{portfolio_name}'",
-                "portfolio_name": portfolio_name,
-            }
-        payload = result.model_dump(mode="json")
-        payload["status"] = "success"
-        payload["portfolio_name"] = portfolio_name
-        return payload
-    except Exception as exc:
-        return {"status": "error", "error": str(exc)}
-
-
-async def portfolio_check_position_risk(
-    ticker: str,
-    shares: float,
-    entry_price: float,
-    user_id: str = "default",
-    portfolio_name: str = "My Portfolio",
-) -> dict[str, Any]:
-    """Pre-trade risk check: current vs. projected portfolio risk if
-    `shares` of `ticker` were added at `entry_price`."""
-    try:
-        service = _require_service()
-        result = await service.check_position_risk(
-            user_id, portfolio_name, ticker, shares, entry_price
-        )
-        payload = result.model_dump(mode="json")
-        payload["status"] = "success"
-        payload["portfolio_name"] = portfolio_name
-        return payload
-    except Exception as exc:
-        return {"status": "error", "error": str(exc)}
-
-
-async def portfolio_get_regime_adjusted_sizing(
-    account_size: float,
-    entry_price: float,
-    stop_loss: float,
-    risk_pct: float = 2.0,
-) -> dict[str, Any]:
-    """Position size scaled by the current SPY-detected market regime
-    (bull = full risk, choppy/transitional = 75%, bear = 50%)."""
-    try:
-        service = _require_service()
-        result = await service.get_regime_adjusted_sizing(
-            account_size, entry_price, stop_loss, risk_pct
-        )
-        payload = result.model_dump(mode="json")
-        payload["status"] = "success"
-        return payload
-    except Exception as exc:
-        return {"status": "error", "error": str(exc)}
-
-
-async def portfolio_get_risk_alerts(
-    user_id: str = "default",
-    portfolio_name: str = "My Portfolio",
-) -> dict[str, Any]:
-    """Current risk alerts for `portfolio_name`: sector concentration,
-    oversized positions, and portfolio drawdown threshold breaches."""
-    try:
-        service = _require_service()
-        result = await service.get_risk_alerts(user_id, portfolio_name)
-        if result.position_count == 0:
-            return {
-                "status": "empty",
-                "message": f"No positions found in portfolio '{portfolio_name}'",
-                "portfolio_name": portfolio_name,
-                "alerts": [],
-            }
-        return {
-            "status": "success",
-            "portfolio_name": portfolio_name,
-            "alert_count": result.alert_count,
-            "alerts": [alert.model_dump(mode="json") for alert in result.alerts],
-        }
-    except Exception as exc:
-        return {"status": "error", "error": str(exc)}
-
-
-async def portfolio_watchlist_list() -> dict[str, Any]:
-    """List saved watchlist IDs, names, and descriptions in creation order."""
-    try:
-        watchlists = await _require_service().list_watchlists()
-        return {
-            "status": "success",
-            "count": len(watchlists),
-            "watchlists": [item.model_dump(mode="json") for item in watchlists],
-        }
-    except Exception as exc:
-        return {"status": "error", "error": str(exc)}
-
-
-async def portfolio_watchlist_create(
-    name: str, description: str | None = None
-) -> dict[str, Any]:
-    """Create a new named watchlist for tracking ticker symbols. The name
-    must be unique."""
-    try:
-        service = _require_service()
-        result = await service.create_watchlist(name, description)
-        payload = result.model_dump(mode="json")
-        payload["status"] = "success"
-        return payload
-    except Exception as exc:
-        return {"status": "error", "error": str(exc)}
-
-
-async def portfolio_watchlist_add(
-    watchlist_id: int, symbol: str, notes: str | None = None
-) -> dict[str, Any]:
-    """Add a ticker symbol to an existing watchlist. Repeat calls for the
-    same symbol add another entry rather than replacing it."""
-    try:
-        service = _require_service()
-        result = await service.add_watchlist_item(watchlist_id, symbol, notes)
-        payload = result.model_dump(mode="json")
-        payload["status"] = "success"
-        return payload
-    except Exception as exc:
-        return {"status": "error", "error": str(exc)}
-
-
-async def portfolio_watchlist_remove(watchlist_id: int, symbol: str) -> dict[str, Any]:
-    """Remove a ticker symbol from a watchlist."""
-    try:
-        service = _require_service()
-        result = await service.remove_watchlist_item(watchlist_id, symbol)
-        payload = result.model_dump(mode="json")
-        payload["status"] = "success"
-        return payload
-    except Exception as exc:
-        return {"status": "error", "error": str(exc)}
-
-
-async def portfolio_watchlist_brief(watchlist_id: int) -> dict[str, Any]:
-    """Intelligence brief for every symbol on a watchlist: notes, days on
-    watchlist, and the current price via market_data."""
-    try:
-        service = _require_service()
-        result = await service.watchlist_brief(watchlist_id)
-        payload = result.model_dump(mode="json")
-        payload["status"] = "success"
-        return payload
     except Exception as exc:
         return {"status": "error", "error": str(exc)}
 
@@ -404,54 +303,53 @@ async def _my_holdings_resource() -> str:
         )
 
 
-_READ_ONLY_TOOLS = (
-    portfolio_get_my_portfolio,
-    portfolio_risk_adjusted_analysis,
-    portfolio_compare_tickers,
-    portfolio_correlation_analysis,
-    portfolio_get_risk_dashboard,
-    portfolio_check_position_risk,
-    portfolio_get_regime_adjusted_sizing,
-    portfolio_get_risk_alerts,
-    portfolio_watchlist_brief,
-    portfolio_watchlist_list,
-    portfolio_journal_list_trades,
-    portfolio_journal_review,
-    portfolio_get_strategy_performance,
+_ONLINE_READ_TOOLS = (
+    (portfolio_get_my_portfolio, "Get portfolio holdings and profit"),
+    (portfolio_risk_adjusted_analysis, "Size a trade from volatility"),
+    (portfolio_compare_tickers, "Compare stock performance"),
+    (portfolio_correlation_analysis, "Measure correlation between stocks"),
+    (portfolio_get_risk_dashboard, "Get sector concentration and value at risk"),
+    (portfolio_check_position_risk, "Preview a purchase's effect on risk"),
+    (portfolio_get_regime_adjusted_sizing, "Size a trade by stop and market regime"),
+    (portfolio_get_risk_alerts, "Check holdings against risk limits"),
+    (portfolio_watchlist_brief, "Show a watchlist with prices"),
+)
+_LOCAL_READ_TOOLS = (
+    (portfolio_watchlist_list, "List watchlists"),
+    (portfolio_journal_list_trades, "List journal trades"),
+    (portfolio_journal_review, "Get one journal trade"),
+    (portfolio_get_strategy_performance, "Get journal results by strategy"),
+)
+_WRITE_TOOLS = (
+    (portfolio_add_position, "Record a stock purchase", _ADD_POSITION_ANNOTATIONS),
+    (
+        portfolio_import_positions,
+        "Import holdings from a broker CSV",
+        _IMPORT_ANNOTATIONS,
+    ),
+    (portfolio_remove_position, "Remove shares or a position", _REMOVE_ANNOTATIONS),
+    (portfolio_clear_portfolio, "Delete all positions", _CLEAR_ANNOTATIONS),
+    (portfolio_watchlist_create, "Create a watchlist", _LOCAL_ADD_ANNOTATIONS),
+    (portfolio_watchlist_add, "Add a symbol to a watchlist", _LOCAL_ADD_ANNOTATIONS),
+    (
+        portfolio_watchlist_remove,
+        "Remove a symbol from a watchlist",
+        _WATCHLIST_REMOVE_ANNOTATIONS,
+    ),
+    (portfolio_journal_add_trade, "Log a journal trade", _LOCAL_ADD_ANNOTATIONS),
+    (portfolio_journal_close_trade, "Close a journal trade", _LOCAL_ADD_ANNOTATIONS),
 )
 
 
 def register(mcp: FastMCP) -> None:
     """Register all twenty-two portfolio tools plus the `portfolio://my-holdings`
     resource on `mcp`, with honest annotations."""
-    for fn in _READ_ONLY_TOOLS:
-        mcp.tool(name=fn.__name__, annotations=_READ_ONLY_ANNOTATIONS)(fn)
-    mcp.tool(name=portfolio_add_position.__name__, annotations=_ADD_ANNOTATIONS)(
-        portfolio_add_position
-    )
-    mcp.tool(name=portfolio_import_positions.__name__, annotations=_IMPORT_ANNOTATIONS)(
-        portfolio_import_positions
-    )
-    mcp.tool(name=portfolio_remove_position.__name__, annotations=_REMOVE_ANNOTATIONS)(
-        portfolio_remove_position
-    )
-    mcp.tool(name=portfolio_clear_portfolio.__name__, annotations=_CLEAR_ANNOTATIONS)(
-        portfolio_clear_portfolio
-    )
-    mcp.tool(name=portfolio_watchlist_create.__name__, annotations=_ADD_ANNOTATIONS)(
-        portfolio_watchlist_create
-    )
-    mcp.tool(name=portfolio_watchlist_add.__name__, annotations=_ADD_ANNOTATIONS)(
-        portfolio_watchlist_add
-    )
-    mcp.tool(
-        name=portfolio_watchlist_remove.__name__,
-        annotations=_WATCHLIST_REMOVE_ANNOTATIONS,
-    )(portfolio_watchlist_remove)
-    mcp.tool(name=portfolio_journal_add_trade.__name__, annotations=_ADD_ANNOTATIONS)(
-        portfolio_journal_add_trade
-    )
-    mcp.tool(name=portfolio_journal_close_trade.__name__, annotations=_ADD_ANNOTATIONS)(
-        portfolio_journal_close_trade
-    )
+    for fn, title in _ONLINE_READ_TOOLS:
+        mcp.tool(name=fn.__name__, title=title, annotations=_ONLINE_READ_ANNOTATIONS)(
+            fn
+        )
+    for fn, title in _LOCAL_READ_TOOLS:
+        mcp.tool(name=fn.__name__, title=title, annotations=_LOCAL_READ_ANNOTATIONS)(fn)
+    for fn, title, annotations in _WRITE_TOOLS:
+        mcp.tool(name=fn.__name__, title=title, annotations=annotations)(fn)
     mcp.resource("portfolio://my-holdings")(_my_holdings_resource)

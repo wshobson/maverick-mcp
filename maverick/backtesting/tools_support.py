@@ -29,7 +29,8 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-READ_ONLY_ANNOTATIONS = {"read_only_hint": True}
+READ_ONLY_ANNOTATIONS = {"read_only_hint": True, "open_world_hint": True}
+LOCAL_READ_ONLY_ANNOTATIONS = {"read_only_hint": True, "open_world_hint": False}
 
 MAX_SERIES_POINTS = 60
 MAX_TRADE_RECORDS = 20

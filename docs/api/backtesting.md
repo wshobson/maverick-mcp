@@ -3,7 +3,7 @@
 This is the canonical backtesting documentation for `maverick.backtesting`,
 the phase 6 domain port (with `backtesting_parse_strategy` added in phase 7
 on the new BYOK LLM seam). It describes the 12 `backtesting_*` MCP tools
-registered from `maverick/backtesting/tools.py` and `tools_ml.py`.
+registered from `maverick/backtesting/tools.py`, `tools_ml.py`, and `tools_strategies.py`.
 
 ## Overview
 

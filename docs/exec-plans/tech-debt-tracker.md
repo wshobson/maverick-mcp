@@ -11,3 +11,4 @@ One line per item. Remove the line in the same change that removes the debt.
 | Macro (FRED) port deferred; zero live consumers today; no macro domain exists yet | not ported | macro port |
 | screening change-history (legacy pipeline) not ported; revisit if wanted | `maverick/screening/` | deferred |
 | Stopping the server while Finviz is blocking requests can take up to a minute: a timed-out movers lookup leaves its thread in finvizfinance's retry loop, and shutdown waits for that thread | `maverick/market_data/fetchers.py` | market data |
+| With `--host 0.0.0.0`, which the Docker image uses, the HTTP server accepts any `Host` header, so a web page could reach it through DNS rebinding; the default Compose file publishes it on `127.0.0.1` only | `maverick/server/app.py` | server |

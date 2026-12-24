@@ -17,8 +17,7 @@ services:
       - LLM_BASE_URL=${LLM_BASE_URL:-}
       - EXA_API_KEY=${EXA_API_KEY:-}
       - LOG_LEVEL=${LOG_LEVEL:-info}
-    # No healthcheck: the new server exposes no HTTP /health endpoint (it is
-    # an MCP server, not a REST API).
+    # The image's own HEALTHCHECK calls /health.
     volumes:
       - ./maverick:/app/maverick
       - ./.env:/app/.env
