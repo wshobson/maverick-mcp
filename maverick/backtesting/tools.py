@@ -52,6 +52,10 @@ from maverick.backtesting.tools_strategies import (
 from maverick.backtesting.tools_support import (
     LOCAL_READ_ONLY_ANNOTATIONS,
     READ_ONLY_ANNOTATIONS,
+    OptimizationLevel,
+    OptimizationMetric,
+    StrategyName,
+    TunableStrategyName,
     configure,
     success_payload,
 )
@@ -72,7 +76,7 @@ logger = logging.getLogger(__name__)
 
 async def backtesting_run_backtest(
     symbol: str,
-    strategy: str = "sma_cross",
+    strategy: StrategyName = "sma_cross",
     start_date: str | None = None,
     end_date: str | None = None,
     initial_capital: float = 10000.0,
@@ -160,11 +164,11 @@ async def backtesting_run_backtest(
 
 async def backtesting_optimize_strategy(
     symbol: str,
-    strategy: str = "sma_cross",
+    strategy: TunableStrategyName = "sma_cross",
     start_date: str | None = None,
     end_date: str | None = None,
-    optimization_metric: str = "sharpe_ratio",
-    optimization_level: str = "medium",
+    optimization_metric: OptimizationMetric = "sharpe_ratio",
+    optimization_level: OptimizationLevel = "medium",
     top_n: int = 10,
 ) -> dict[str, Any]:
     """Find the parameter values that gave one strategy its best past result.
@@ -219,7 +223,7 @@ async def backtesting_optimize_strategy(
 
 async def backtesting_walk_forward_analysis(
     symbol: str,
-    strategy: str = "sma_cross",
+    strategy: TunableStrategyName = "sma_cross",
     start_date: str | None = None,
     end_date: str | None = None,
     window_size: int = 252,
@@ -273,7 +277,7 @@ async def backtesting_walk_forward_analysis(
 
 async def backtesting_monte_carlo_simulation(
     symbol: str,
-    strategy: str = "sma_cross",
+    strategy: StrategyName = "sma_cross",
     start_date: str | None = None,
     end_date: str | None = None,
     num_simulations: int = 1000,
@@ -333,7 +337,7 @@ async def backtesting_monte_carlo_simulation(
 
 async def backtesting_compare_strategies(
     symbol: str,
-    strategies: list[str] | None = None,
+    strategies: list[StrategyName] | None = None,
     start_date: str | None = None,
     end_date: str | None = None,
 ) -> dict[str, Any]:
@@ -374,7 +378,7 @@ async def backtesting_compare_strategies(
 
 async def backtesting_backtest_portfolio(
     symbols: list[str],
-    strategy: str = "sma_cross",
+    strategy: StrategyName = "sma_cross",
     start_date: str | None = None,
     end_date: str | None = None,
     initial_capital: float = 10000.0,

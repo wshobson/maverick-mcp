@@ -7,21 +7,30 @@ from __future__ import annotations
 
 from typing import Any
 
-from maverick.backtesting.tools_support import require_service, success_payload
+from maverick.backtesting.tools_support import (
+    AdaptationMethod,
+    MLStrategyType,
+    ModelType,
+    RegimeMethod,
+    StrategyName,
+    WeightingMethod,
+    require_service,
+    success_payload,
+)
 
 
 async def backtesting_run_ml_strategy_backtest(
     symbol: str,
-    strategy_type: str = "ml_predictor",
+    strategy_type: MLStrategyType = "ml_predictor",
     start_date: str | None = None,
     end_date: str | None = None,
     initial_capital: float = 10000.0,
     train_ratio: float = 0.8,
-    model_type: str = "random_forest",
+    model_type: ModelType = "random_forest",
     n_estimators: int = 100,
     max_depth: int | None = None,
     learning_rate: float = 0.01,
-    adaptation_method: str = "gradient",
+    adaptation_method: AdaptationMethod = "gradient",
 ) -> dict[str, Any]:
     """Test a machine learning or combined strategy on the latest part of a price range.
 
@@ -92,7 +101,7 @@ async def backtesting_train_ml_predictor(
     symbol: str,
     start_date: str | None = None,
     end_date: str | None = None,
-    model_type: str = "random_forest",
+    model_type: ModelType = "random_forest",
     target_periods: int = 5,
     return_threshold: float = 0.02,
     n_estimators: int = 100,
@@ -153,7 +162,7 @@ async def backtesting_analyze_market_regimes(
     symbol: str,
     start_date: str | None = None,
     end_date: str | None = None,
-    method: str = "hmm",
+    method: RegimeMethod = "hmm",
     n_regimes: int = 3,
     lookback_period: int = 50,
 ) -> dict[str, Any]:
@@ -207,8 +216,8 @@ async def backtesting_analyze_market_regimes(
 
 async def backtesting_create_strategy_ensemble(
     symbols: list[str],
-    base_strategies: list[str] | None = None,
-    weighting_method: str = "performance",
+    base_strategies: list[StrategyName] | None = None,
+    weighting_method: WeightingMethod = "performance",
     start_date: str | None = None,
     end_date: str | None = None,
     initial_capital: float = 10000.0,

@@ -31,9 +31,12 @@ from __future__ import annotations
 
 import importlib.util
 import logging
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Annotated, Any, get_args
 
 from fastmcp import FastMCP
+from pydantic import Field
+
+from maverick.research.types import Persona, ResearchDepth
 
 if TYPE_CHECKING:
     from maverick.research.service import ResearchService  # noqa: F401
@@ -43,6 +46,15 @@ __all__ = ["configure", "register"]
 logger = logging.getLogger(__name__)
 
 _ANNOTATIONS = {"read_only_hint": True, "open_world_hint": True}
+
+# The schema lists the allowed values and does not check them: the service does, so a
+# wrong one returns the usual error payload and any letter case works.
+_Persona = Annotated[str, Field(json_schema_extra={"enum": [*get_args(Persona)]})]
+_Scope = Annotated[str, Field(json_schema_extra={"enum": [*get_args(ResearchDepth)]})]
+_Timeframe = Annotated[
+    str,
+    Field(json_schema_extra={"enum": ["1d", "7d", "1w", "30d", "1m", "3m", "1y"]}),
+]
 
 _service: ResearchService | None = None
 
@@ -68,10 +80,10 @@ def _require_service() -> ResearchService:
 
 async def research_run_comprehensive(
     query: str,
-    persona: str | None = None,
-    research_scope: str | None = None,
+    persona: _Persona | None = None,
+    research_scope: _Scope | None = None,
     max_sources: int | None = None,
-    timeframe: str | None = None,
+    timeframe: _Timeframe | None = None,
 ) -> dict[str, Any]:
     """Research a financial topic on the web and write a summary with sources.
 
@@ -133,7 +145,7 @@ async def research_run_comprehensive(
 async def research_analyze_company(
     symbol: str,
     include_competitive_analysis: bool = False,
-    persona: str | None = None,
+    persona: _Persona | None = None,
 ) -> dict[str, Any]:
     """Research one company on the web and write an investor summary with sources.
 
@@ -186,8 +198,8 @@ async def research_analyze_company(
 
 async def research_analyze_sentiment(
     topic: str,
-    timeframe: str | None = None,
-    persona: str | None = None,
+    timeframe: _Timeframe | None = None,
+    persona: _Persona | None = None,
 ) -> dict[str, Any]:
     """Judge if recent web coverage of a topic is bullish, bearish, or neutral.
 

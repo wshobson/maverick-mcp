@@ -20,9 +20,11 @@ from __future__ import annotations
 
 import importlib.util
 import logging
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Annotated, Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+
+from maverick.backtesting.strategies.templates import STRATEGY_TEMPLATES
 
 if TYPE_CHECKING:
     from maverick.backtesting.service import BacktestingService
@@ -31,6 +33,63 @@ logger = logging.getLogger(__name__)
 
 READ_ONLY_ANNOTATIONS = {"read_only_hint": True, "open_world_hint": True}
 LOCAL_READ_ONLY_ANNOTATIONS = {"read_only_hint": True, "open_world_hint": False}
+
+# Parameters with a fixed set of values. The schema lists the values and does not check
+# them: the service does, so a wrong one returns the usual error payload.
+StrategyName = Annotated[
+    str, Field(json_schema_extra={"enum": list(STRATEGY_TEMPLATES)})
+]
+TunableStrategyName = Annotated[
+    str,
+    Field(
+        json_schema_extra={
+            "enum": ["sma_cross", "rsi", "macd", "bollinger", "momentum"]
+        }
+    ),
+]
+OptimizationMetric = Annotated[
+    str,
+    Field(
+        json_schema_extra={
+            "enum": [
+                "total_return",
+                "sharpe_ratio",
+                "sortino_ratio",
+                "calmar_ratio",
+                "max_drawdown",
+                "win_rate",
+                "profit_factor",
+            ]
+        }
+    ),
+]
+OptimizationLevel = Annotated[
+    str, Field(json_schema_extra={"enum": ["coarse", "medium", "fine"]})
+]
+MLStrategyType = Annotated[
+    str,
+    Field(
+        json_schema_extra={
+            "enum": [
+                "ml_predictor",
+                "regime_aware",
+                "ensemble",
+                "adaptive",
+                "online_learning",
+            ]
+        }
+    ),
+]
+ModelType = Annotated[str, Field(json_schema_extra={"enum": ["random_forest"]})]
+AdaptationMethod = Annotated[
+    str, Field(json_schema_extra={"enum": ["gradient", "random_search"]})
+]
+RegimeMethod = Annotated[
+    str, Field(json_schema_extra={"enum": ["hmm", "kmeans", "threshold"]})
+]
+WeightingMethod = Annotated[
+    str, Field(json_schema_extra={"enum": ["performance", "equal", "volatility"]})
+]
 
 MAX_SERIES_POINTS = 60
 MAX_TRADE_RECORDS = 20
