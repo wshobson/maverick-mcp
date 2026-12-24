@@ -305,6 +305,10 @@ No. Core market data uses `yfinance`. Data availability and delays depend on
 Yahoo Finance, and requests can fail or be rate limited. Market movers use
 finviz. Neither source is an execution feed for placing orders.
 
+If you have a [Tiingo](https://www.tiingo.com) API key, you can also install
+[tiingo-mcp](https://github.com/major7apps/tiingo-mcp), a separate MCP server
+for Tiingo's market data.
+
 ### Why does stock screening return no results?
 
 The `screening_get_*` tools read stored results, and a new database has none.
