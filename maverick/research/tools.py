@@ -96,13 +96,13 @@ async def research_run_comprehensive(
     Args:
         query: Topic or question in plain words, for example "AI chip demand".
         persona: Investor viewpoint for judging and summarizing sources:
-            "conservative", "moderate", "aggressive", or "day_trader". Default
-            "moderate", which is also used for any other value.
+            "conservative", "moderate", "aggressive", or "day_trader". Any other
+            value is an error. Default "moderate".
             "day_trader" adds 5 searches and up to 10 model calls.
         research_scope: Depth and time limit: "basic" (1 search, up to 3 sources, 2
             minutes), "standard" (2, 5, 4 minutes), "comprehensive" (3, 10, 6
-            minutes), or "exhaustive" (5, 15, 10 minutes). Default "standard", which
-            is also used for any other value.
+            minutes), or "exhaustive" (5, 15, 10 minutes). Any other value is an
+            error. Default "standard".
         max_sources: Has no effect on the search. `research_scope` sets the number
             of sources, and this value is only repeated in the metadata.
         timeframe: How recently sources were published: "1d", "1w", "1m", "3m", or
@@ -160,8 +160,8 @@ async def research_analyze_company(
             listed first, so competitor points appear only if there is room. Default
             False.
         persona: Investor viewpoint for judging and summarizing sources:
-            "conservative", "moderate", "aggressive", or "day_trader". Default
-            "moderate", which is also used for any other value.
+            "conservative", "moderate", "aggressive", or "day_trader". Any other
+            value is an error. Default "moderate".
             "day_trader" adds 5 searches and up to 10 model calls, unless
             `include_competitive_analysis` is True.
     """
@@ -211,8 +211,8 @@ async def research_analyze_sentiment(
             "1y" ("7d" and "30d" also work). Any other value is an error. Some search
             providers cannot apply "3m". Default "1w".
         persona: Investor viewpoint for judging and summarizing sources:
-            "conservative", "moderate", "aggressive", or "day_trader". Default
-            "moderate", which is also used for any other value.
+            "conservative", "moderate", "aggressive", or "day_trader". Any other
+            value is an error. Default "moderate".
     """
     try:
         service = _require_service()

@@ -14,6 +14,7 @@ no LLM/Exa calls -- the injectable-agent seam is exactly what makes that possibl
 from __future__ import annotations
 
 import asyncio
+import re
 from typing import Any
 
 import pytest
@@ -302,19 +303,53 @@ async def test_run_comprehensive_defaults_persona_and_depth_from_settings(
     assert result.research_metadata.scope == "standard"
 
 
-async def test_run_comprehensive_invalid_persona_and_scope_fall_back_to_defaults(
-    configured_llm,
+@pytest.mark.parametrize(
+    ("call", "message"),
+    [
+        pytest.param(
+            lambda s: s.run_comprehensive("chips", research_scope="deep"),
+            "Unknown research_scope 'deep'. Use one of: basic, standard, "
+            "comprehensive, exhaustive.",
+            id="research_scope",
+        ),
+        pytest.param(
+            lambda s: s.run_comprehensive("chips", persona="bold"),
+            "Unknown persona 'bold'. Use one of: conservative, moderate, "
+            "aggressive, day_trader.",
+            id="comprehensive-persona",
+        ),
+        pytest.param(
+            lambda s: s.analyze_company("AAPL", persona="bold"),
+            "Unknown persona 'bold'",
+            id="company-persona",
+        ),
+        pytest.param(
+            lambda s: s.analyze_sentiment("chips", persona="bold"),
+            "Unknown persona 'bold'",
+            id="sentiment-persona",
+        ),
+    ],
+)
+async def test_unknown_persona_or_scope_is_rejected_before_searching(
+    configured_llm, call, message
 ):
     agent = FakeAgent(report=_fixture_report())
-    service = _service(agent)
+
+    with pytest.raises(ValueError, match=re.escape(message)):
+        await call(_service(agent))
+    assert agent.calls == []
+
+
+async def test_persona_and_scope_work_in_any_letter_case(configured_llm):
+    service = _service(FakeAgent(report=_fixture_report()))
 
     result = await service.run_comprehensive(
-        "semiconductors outlook", persona="nonsense", research_scope="nonsense"
+        "chips", persona=" Day_Trader ", research_scope="BASIC"
     )
 
     assert isinstance(result, ComprehensiveResearchResult)
-    assert result.research_metadata.persona == "moderate"
-    assert result.research_metadata.scope == "standard"
+    assert result.research_metadata.persona == "day_trader"
+    assert result.research_metadata.scope == "basic"
 
 
 async def test_run_comprehensive_max_sources_defaults_from_settings(configured_llm):

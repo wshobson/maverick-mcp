@@ -10,7 +10,7 @@ the depth-appropriate timeout from `ResearchSettings.depth_timeout_seconds`, and
 typed success envelopes from `types.py` or a typed `ResearchError` -- never raises for a
 research-level failure (configuration, timeout, or agent error all become a typed `ResearchError`;
 see the legacy key-mismatch bug this deliberately does NOT replicate, module docstring of
-`agents/graph.py` and the plan's decision log). Pure helpers (protocols, normalizers, the
+`agents/graph.py` and the plan's decision log). Pure helpers (protocols, input checks, the
 `ResearchError`/`ResearchMetadata` builders) live in `service_support.py` -- see that module's
 docstring for why the split, this docstring for the design rationale behind what they do.
 
@@ -118,9 +118,9 @@ from maverick.research.service_support import (
     configuration_problem,
     execution_error,
     llm_configuration_value_error_problem,
-    normalize_depth,
-    normalize_persona,
     now_iso,
+    require_known_depth,
+    require_known_persona,
     require_known_timeframe,
     themes,
     timeout_error,
@@ -253,8 +253,10 @@ class ResearchService:
         if error is not None:
             return error
 
-        resolved_persona = normalize_persona(persona)
-        scope = normalize_depth(research_scope, self._settings.default_research_depth)
+        resolved_persona = require_known_persona(persona)
+        scope = require_known_depth(
+            research_scope, self._settings.default_research_depth
+        )
         sources = (
             max_sources
             if max_sources is not None
@@ -333,7 +335,7 @@ class ResearchService:
         if error is not None:
             return error
 
-        resolved_persona = normalize_persona(persona)
+        resolved_persona = require_known_persona(persona)
         scope = self._settings.company_research_depth
         tf = self._settings.company_research_timeframe
         sources = self._settings.company_research_max_sources
@@ -409,7 +411,7 @@ class ResearchService:
         if error is not None:
             return error
 
-        resolved_persona = normalize_persona(persona)
+        resolved_persona = require_known_persona(persona)
         scope = self._settings.sentiment_research_depth
         tf = require_known_timeframe(
             timeframe or self._settings.sentiment_default_timeframe

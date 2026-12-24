@@ -223,6 +223,9 @@ Registered research tools (`readOnlyHint: true`, `openWorldHint: true` --
 every call reaches an external service: the configured search backend and
 the configured BYOK LLM):
 
+`persona` and `research_scope` accept the values listed below in any letter case.
+Any other value returns an error that lists them.
+
 ### `research_run_comprehensive`
 
 Run comprehensive web-search-backed research on a financial topic.

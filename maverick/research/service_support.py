@@ -1,4 +1,4 @@
-"""Shared helpers for `service.py`: the injectable-agent protocols, input normalizers, and typed
+"""Shared helpers for `service.py`: the injectable-agent protocols, input checks, and typed
 `ResearchError`/`ResearchMetadata` builders. Split out purely to keep `service.py` under the
 repo's 500-line-per-file cap (mirrors `maverick/backtesting/service_support.py`'s split for the
 same reason); every function here is a pure helper `ResearchService`'s three public methods call
@@ -23,8 +23,8 @@ from maverick.research.types import (
     ResearchReport,
 )
 
-_DEPTH_VALUES = frozenset(get_args(ResearchDepth))
-_PERSONA_VALUES = frozenset(get_args(Persona))
+_DEPTH_VALUES: tuple[str, ...] = get_args(ResearchDepth)
+_PERSONA_VALUES: tuple[str, ...] = get_args(Persona)
 _DEFAULT_PERSONA: Persona = "moderate"
 
 
@@ -70,22 +70,29 @@ class AgentFactory(Protocol):
     ) -> ResearchRunner: ...
 
 
-def normalize_depth(value: str | None, default: ResearchDepth) -> ResearchDepth:
-    """Fall back to `default` for `None` or any value outside the four valid depths -- mirrors
-    legacy's `timeout_mapping.get(research_scope.lower(), 240.0)` never-raise-on-bad-input
-    posture (`maverick_mcp/api/routers/research.py:151-153`)."""
-    if value in _DEPTH_VALUES:
-        return cast(ResearchDepth, value)
-    return default
+def require_known_depth(value: str | None, default: ResearchDepth) -> ResearchDepth:
+    """Return the depth `value` names in any letter case, or `default` for `None`. Raises
+    `ValueError` for any other value, because running another depth than the caller asked for
+    changes both the result and the bill."""
+    if value is None:
+        return default
+    return cast(ResearchDepth, _require_known("research_scope", value, _DEPTH_VALUES))
 
 
-def normalize_persona(value: str | None) -> Persona:
-    """Fall back to `"moderate"` for `None` or any value outside the four valid personas --
-    mirrors legacy's `if persona in [...]: agent.persona = ...` guard
-    (`maverick_mcp/api/routers/research.py:556-559`)."""
-    if value in _PERSONA_VALUES:
-        return cast(Persona, value)
-    return _DEFAULT_PERSONA
+def require_known_persona(value: str | None) -> Persona:
+    """Like `require_known_depth`, for the persona. `None` means "moderate"."""
+    if value is None:
+        return _DEFAULT_PERSONA
+    return cast(Persona, _require_known("persona", value, _PERSONA_VALUES))
+
+
+def _require_known(parameter: str, value: str, allowed: tuple[str, ...]) -> str:
+    known = value.strip().lower()
+    if known not in allowed:
+        raise ValueError(
+            f"Unknown {parameter} {value!r}. Use one of: {', '.join(allowed)}."
+        )
+    return known
 
 
 def require_known_timeframe(value: str) -> str:
