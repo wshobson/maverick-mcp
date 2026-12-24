@@ -15,7 +15,7 @@ remains historical evidence of the reproduced failures.
 | `maverick/platform/` | A | Redis expiry, status-based breaker failures, and memory SQLite lifetime/cancellation have regressions; all 14 import contracts hold. |
 | `maverick/market_data/` | B | SQLite/PostgreSQL upserts, snapshot generations, partial-response preservation, and additive migration verified. Exchange holidays and local dates are tested for the supported suffixes. Additional calendars, provider accuracy, 24-hour refresh latency, and leading-gap ambiguity remain limits. |
 | `maverick/technical/` | A | Golden indicator tests and requested-window observed levels pass; synthetic percentage levels removed. |
-| `maverick/screening/` | B | Layering and rubric behavior tested; default-universe choice remains deferred. |
+| `maverick/screening/` | B | Layering, rubric behavior, and the combined/local universe tested, including the `auto_loaded` mark on SQLite and PostgreSQL. The large-cap list depends on Yahoo's screener being available. |
 | `maverick/portfolio/` | A | Concurrent writes, journal precision/validation, ATR units, correlation diagonals, and watchlist discovery verified. Existing documented storage precision limits still apply. |
 | `maverick/backtesting/` | B | Causal features/weights, 252-session metrics, nullable profit factors, durations, and bounded MCP responses verified. Strategy effectiveness and live execution behavior are not evaluated. |
 | `maverick/research/` | B | Citations/routing/evidence errors and actual SDK request serialization tested offline. Live provider availability and answer quality are unverified. |

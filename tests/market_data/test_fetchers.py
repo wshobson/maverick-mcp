@@ -122,6 +122,106 @@ async def test_breaker_opens_after_repeated_fetcher_failures():
 
 
 # ---------------------------------------------------------------------------
+# YFinanceFetcher: the largest US stocks, from Yahoo's screener
+# ---------------------------------------------------------------------------
+
+
+async def test_large_caps_returns_the_injected_symbol_list():
+    limits: list[int] = []
+
+    def fake_large_caps(limit):
+        limits.append(limit)
+        return ["AAPL", "BRK-B"]
+
+    fetcher = YFinanceFetcher(large_caps_fn=fake_large_caps)
+
+    assert await fetcher.large_caps(200) == ["AAPL", "BRK-B"]
+    assert limits == [200]
+
+
+async def test_large_caps_retries_a_failed_screen():
+    calls = 0
+
+    def flaky_large_caps(limit):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise RuntimeError("yahoo screener down")
+        return ["AAPL"]
+
+    fetcher = YFinanceFetcher(large_caps_fn=flaky_large_caps)
+
+    assert await fetcher.large_caps(10) == ["AAPL"]
+    assert calls == 2
+
+
+async def test_large_caps_failures_open_the_shared_breaker():
+    def failing_large_caps(limit):
+        raise RuntimeError("yahoo screener down")
+
+    settings = HttpSettings(breaker_failure_threshold=1, breaker_recovery_seconds=60.0)
+    fetcher = YFinanceFetcher(
+        large_caps_fn=failing_large_caps,
+        breaker_name="test-yfinance-large-caps",
+        http_settings=settings,
+    )
+
+    with pytest.raises(RuntimeError):
+        await fetcher.large_caps(10)
+    with pytest.raises(CircuitOpenError):
+        await fetcher.large_caps(10)
+
+
+class _FakeEquityQuery:
+    def __init__(self, operator, operands):
+        self.operator = operator
+        self.operands = operands
+
+
+def _fake_yfinance(monkeypatch, response):
+    """Stand in for the `yfinance` module, recording each `screen` call."""
+    calls: list[dict] = []
+
+    def screen(query, **kwargs):
+        calls.append({"query": query, **kwargs})
+        return response
+
+    module = ModuleType("yfinance")
+    module.EquityQuery = _FakeEquityQuery  # ty: ignore[missing-attribute]
+    module.screen = screen  # ty: ignore[missing-attribute]
+    monkeypatch.setitem(sys.modules, "yfinance", module)
+    return calls
+
+
+def test_default_large_caps_asks_yahoo_for_the_largest_liquid_us_stocks(monkeypatch):
+    calls = _fake_yfinance(
+        monkeypatch, {"quotes": [{"symbol": "AAPL"}, {"symbol": "BRK-B"}]}
+    )
+
+    assert fetchers._default_large_caps_fn(200) == ["AAPL", "BRK-B"]
+
+    (call,) = calls
+    assert call["size"] == 200
+    assert call["sortField"] == "intradaymarketcap"
+    assert call["sortAsc"] is False
+    query = call["query"]
+    assert query.operator == "and"
+    assert [(part.operator, part.operands[0]) for part in query.operands] == [
+        ("eq", "region"),
+        ("gt", "intradaymarketcap"),
+        ("gt", "avgdailyvol3m"),
+    ]
+    assert query.operands[0].operands[1] == "us"
+
+
+def test_default_large_caps_never_asks_for_more_than_one_yahoo_page(monkeypatch):
+    calls = _fake_yfinance(monkeypatch, {"quotes": []})
+
+    assert fetchers._default_large_caps_fn(1000) == []
+    assert calls[0]["size"] == 250
+
+
+# ---------------------------------------------------------------------------
 # YFinanceFetcher: class-share symbols (Yahoo spells BRK.B as BRK-B)
 # ---------------------------------------------------------------------------
 

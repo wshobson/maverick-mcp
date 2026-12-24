@@ -154,6 +154,12 @@ def fixture_download(symbols: list[str], period: str = "1d") -> dict[str, pd.Dat
     return result
 
 
+def fixture_large_caps(limit: int) -> list[str]:
+    """Return the scenario's large-cap list; none unless a scenario sets one."""
+    record("large_caps", "", limit=limit)
+    return control().get("large_caps", [])[:limit]
+
+
 def fixture_movers(kind: str, limit: int) -> list[dict[str, Any]]:
     """Return a bounded synthetic mover list for the requested direction."""
     record("movers", kind)
@@ -176,6 +182,7 @@ def install() -> None:
         ("_default_history_fn", fixture_history),
         ("_default_info_fn", fixture_info),
         ("_default_download_fn", fixture_download),
+        ("_default_large_caps_fn", fixture_large_caps),
         ("_finviz_tier", fixture_movers),
     ):
         setattr(fetchers, name, replacement)

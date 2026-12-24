@@ -7,6 +7,7 @@ from typing import cast
 import pandas as pd
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     Column,
     Date,
     DateTime,
@@ -39,6 +40,10 @@ MD_STOCKS = Table(
     Column("company_name", String(255), nullable=True),
     Column("history_refreshed_at", DateTime(timezone=True), nullable=True),
     Column("history_generation", Integer, nullable=True),
+    # True while the only loads of this symbol were automatic (a screen
+    # filling its universe). NULL means the user loaded it, which is also
+    # what every row stored before this column existed gets.
+    Column("auto_loaded", Boolean, nullable=True),
 )
 
 MD_PRICE_BARS = Table(
@@ -77,24 +82,31 @@ def _find_stock_id(session: Session, symbol: str) -> int | None:
     ).scalar_one_or_none()
 
 
-def get_or_create_stock(session: Session, symbol: str) -> int:
-    """Return the stock id, using conflict-safe insertion for supported backends."""
+def get_or_create_stock(
+    session: Session, symbol: str, *, auto_loaded: bool = False
+) -> int:
+    """Return the stock id, using conflict-safe insertion for supported backends.
+
+    ``auto_loaded`` marks only a row this call creates; an existing row keeps
+    its mark.
+    """
     stock_id = _find_stock_id(session, symbol)
     if stock_id is not None:
         return stock_id
 
+    values = {"symbol": symbol, "auto_loaded": True if auto_loaded else None}
     dialect = session.get_bind().dialect.name
     if dialect in ("sqlite", "postgresql"):
         statement = (sqlite_insert if dialect == "sqlite" else pg_insert)(MD_STOCKS)
         session.execute(
-            statement.values(symbol=symbol).on_conflict_do_nothing(
+            statement.values(**values).on_conflict_do_nothing(
                 index_elements=[MD_STOCKS.c.symbol]
             )
         )
     else:
         try:
             with session.begin_nested():
-                session.execute(insert(MD_STOCKS).values(symbol=symbol))
+                session.execute(insert(MD_STOCKS).values(**values))
         except IntegrityError:
             if _find_stock_id(session, symbol) is None:
                 raise
@@ -105,17 +117,17 @@ def get_or_create_stock(session: Session, symbol: str) -> int:
     return stock_id
 
 
-def list_symbols(session: Session) -> list[str]:
+def list_symbols(session: Session, *, include_auto_loaded: bool = True) -> list[str]:
     """Return every symbol registered in ``md_stocks``, alphabetically.
 
     The public entry point other domains (e.g. screening's default universe)
     use to enumerate known symbols without reaching into ``MD_STOCKS`` directly.
+    ``include_auto_loaded=False`` keeps only the symbols the user loaded.
     """
-    return list(
-        session.execute(
-            select(MD_STOCKS.c.symbol).distinct().order_by(MD_STOCKS.c.symbol)
-        ).scalars()
-    )
+    statement = select(MD_STOCKS.c.symbol).distinct().order_by(MD_STOCKS.c.symbol)
+    if not include_auto_loaded:
+        statement = statement.where(MD_STOCKS.c.auto_loaded.is_not(True))
+    return list(session.execute(statement).scalars())
 
 
 def read_price_range(
@@ -201,14 +213,24 @@ def write_price_bars(session: Session, symbol: str, df: pd.DataFrame) -> int:
     return len(rows)
 
 
-def lock_history_state(session: Session, symbol: str) -> HistoryState:
-    """Read stored coverage under the stock row lock (SQLite uses BEGIN IMMEDIATE)."""
-    stock_id = get_or_create_stock(session, symbol)
-    refreshed_at = session.execute(
-        select(MD_STOCKS.c.history_refreshed_at)
+def lock_history_state(
+    session: Session, symbol: str, *, auto_loaded: bool = False
+) -> HistoryState:
+    """Read stored coverage under the stock row lock (SQLite uses BEGIN IMMEDIATE).
+
+    A load that is not ``auto_loaded`` is the user's, so it clears the mark
+    an earlier automatic load left on the symbol.
+    """
+    stock_id = get_or_create_stock(session, symbol, auto_loaded=auto_loaded)
+    refreshed_at, marked = session.execute(
+        select(MD_STOCKS.c.history_refreshed_at, MD_STOCKS.c.auto_loaded)
         .where(MD_STOCKS.c.id == stock_id)
         .with_for_update()
-    ).scalar_one()
+    ).one()
+    if marked and not auto_loaded:
+        session.execute(
+            update(MD_STOCKS).where(MD_STOCKS.c.id == stock_id).values(auto_loaded=None)
+        )
     if refreshed_at is not None and refreshed_at.tzinfo is None:
         refreshed_at = refreshed_at.replace(tzinfo=UTC)
     dates = tuple(

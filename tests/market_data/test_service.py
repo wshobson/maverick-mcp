@@ -530,6 +530,24 @@ async def test_get_movers_maps_dicts_to_mover_models(tmp_path):
     assert finviz_calls == [("gainers", 5)]
 
 
+async def test_get_large_cap_symbols_asks_the_fetcher_for_the_limit(tmp_path):
+    limits: list[int] = []
+
+    def fake_large_caps(limit):
+        limits.append(limit)
+        return ["AAPL", "MSFT"]
+
+    service = MarketDataService(
+        _engine(tmp_path),
+        _cache(tmp_path),
+        YFinanceFetcher(large_caps_fn=fake_large_caps),
+        MoverFetcher(),
+    )
+
+    assert await service.get_large_cap_symbols(150) == ["AAPL", "MSFT"]
+    assert limits == [150]
+
+
 async def test_get_movers_unknown_kind_raises_value_error(tmp_path):
     engine = _engine(tmp_path)
     service = MarketDataService(

@@ -10,6 +10,6 @@ One line per item. Remove the line in the same change that removes the debt.
 | Tasks extension for long-running backtests | `maverick/backtesting/` | deferred |
 | Macro (FRED) port deferred; zero live consumers today; no macro domain exists yet | not ported | macro port |
 | screening change-history (legacy pipeline) not ported; revisit if wanted | `maverick/screening/` | deferred |
-| On a fresh install the screener has no universe until price history has been fetched for each ticker (eval q07); `screening_run_screens` now returns an error that explains how to add symbols, and a built-in default universe is an open product decision | `maverick/screening/` | screening |
+| `MarketDataService._trading_days` rebuilds the exchange schedule for every history call, about 0.06 s each and two per refreshed symbol; this is most of a 200-symbol screen run (27 s measured on 2026-12-24, 12 s with the schedule memoized in a trial) | `maverick/market_data/service.py` | market data |
 | `market_data_get_stock_fundamentals` carries no dividend fields (yield, rate, payout ratio) although yfinance's `info` has them, so a dividend question cannot be answered from Maverick (eval c17) | `maverick/market_data/` | market data |
 | Stopping the server while Finviz is blocking requests can take up to a minute: a timed-out movers lookup leaves its thread in finvizfinance's retry loop, and shutdown waits for that thread | `maverick/market_data/fetchers.py` | market data |

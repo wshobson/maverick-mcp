@@ -14,6 +14,7 @@ from maverick.market_data.data import (
     cached_date_range,
     get_or_create_stock,
     list_symbols,
+    lock_history_state,
     read_price_range,
     write_price_bars,
 )
@@ -158,6 +159,48 @@ def test_list_symbols_returns_registered_symbols_alphabetically(factory):
 def test_list_symbols_returns_empty_list_when_no_stocks_registered(factory):
     with session_scope(factory) as session:
         assert list_symbols(session) == []
+
+
+def _user_symbols(factory) -> list[str]:
+    with session_scope(factory) as session:
+        return list_symbols(session, include_auto_loaded=False)
+
+
+def test_list_symbols_can_leave_out_auto_loaded_symbols(factory):
+    with session_scope(factory) as session:
+        get_or_create_stock(session, "MINE")
+        get_or_create_stock(session, "AUTO", auto_loaded=True)
+
+    with session_scope(factory) as session:
+        assert list_symbols(session) == ["AUTO", "MINE"]
+    assert _user_symbols(factory) == ["MINE"]
+
+
+def test_auto_load_never_takes_over_a_symbol_the_user_loaded(factory):
+    with session_scope(factory) as session:
+        first_id = get_or_create_stock(session, "MINE")
+        again_id = get_or_create_stock(session, "MINE", auto_loaded=True)
+        lock_history_state(session, "MINE", auto_loaded=True)
+
+    assert first_id == again_id
+    assert _user_symbols(factory) == ["MINE"]
+
+
+def test_auto_loaded_symbol_stays_auto_loaded_across_auto_loads(factory):
+    with session_scope(factory) as session:
+        lock_history_state(session, "AUTO", auto_loaded=True)
+        lock_history_state(session, "AUTO", auto_loaded=True)
+
+    assert _user_symbols(factory) == []
+
+
+def test_user_load_claims_an_auto_loaded_symbol(factory):
+    with session_scope(factory) as session:
+        lock_history_state(session, "AUTO", auto_loaded=True)
+    with session_scope(factory) as session:
+        lock_history_state(session, "AUTO")
+
+    assert _user_symbols(factory) == ["AUTO"]
 
 
 def test_get_or_create_stock_is_idempotent(factory):

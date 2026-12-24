@@ -12,6 +12,8 @@ from maverick.screening.types import (
     ScreeningResult,
     ScreenName,
     ScreenRun,
+    ScreenUniverse,
+    UniverseName,
 )
 
 
@@ -31,8 +33,28 @@ def _result(
     )
 
 
+def _universe(
+    requested: UniverseName = "combined",
+    used: UniverseName = "combined",
+    local: int = 1,
+    large_cap: int = 3,
+    note: str | None = None,
+) -> ScreenUniverse:
+    return ScreenUniverse(
+        requested=requested,
+        used=used,
+        symbols_local=local,
+        symbols_large_cap=large_cap,
+        note=note,
+    )
+
+
 def _run(
-    screen: ScreenName, screened: int = 4, qualified: int = 1, failed: int = 0
+    screen: ScreenName,
+    screened: int = 4,
+    qualified: int = 1,
+    failed: int = 0,
+    universe: ScreenUniverse | None = None,
 ) -> ScreenRun:
     return ScreenRun(
         screen=screen,
@@ -41,6 +63,7 @@ def _run(
         symbols_failed=failed,
         date_analyzed="2026-07-19",
         duration_seconds=0.42,
+        universe=universe or _universe(),
     )
 
 
@@ -56,6 +79,9 @@ class StubService:
         self.criteria_calls: list[tuple[ScreeningCriteria, int | None]] = []
         self.run_screen_calls: list[str] = []
         self.run_all_calls = 0
+        self.universes: list[str] = []
+        self.snapshot_calls: list[str | None] = []
+        self.snapshot_exists = True
 
         self.bullish_result = [_result("AAPL", "bullish", 90)]
         self.bearish_result = [_result("XOM", "bearish", 80)]
@@ -107,15 +133,21 @@ class StubService:
         self.criteria_calls.append((criteria, limit))
         return self.criteria_result
 
-    async def run_screen(self, screen: str) -> ScreenRun:
+    async def run_screen(self, screen: str, universe: str = "combined") -> ScreenRun:
         self.run_screen_calls.append(screen)
+        self.universes.append(universe)
         if self.raise_on_run_screen is not None:
             raise self.raise_on_run_screen
         return self.run_screen_result
 
-    async def run_all_screens(self) -> dict[str, ScreenRun]:
+    async def run_all_screens(self, universe: str = "combined") -> dict[str, ScreenRun]:
         self.run_all_calls += 1
+        self.universes.append(universe)
         return self.run_all_result
+
+    async def has_snapshot(self, screen: str | None = None) -> bool:
+        self.snapshot_calls.append(screen)
+        return self.snapshot_exists
 
 
 @pytest.fixture
@@ -167,6 +199,90 @@ async def test_get_bullish_service_exception_returns_error_payload(stub_service)
     result = await tools.screening_get_bullish()
 
     assert result == {"status": "error", "error": "boom"}
+
+
+async def test_get_bullish_with_results_has_no_message(stub_service):
+    result = await tools.screening_get_bullish()
+
+    assert "message" not in result
+    assert stub_service.snapshot_calls == []
+
+
+# ---------------------------------------------------------------------------
+# read tools before any snapshot exists: say to run the screens
+# ---------------------------------------------------------------------------
+
+
+def _assert_says_to_run_screens(result: dict[str, Any]) -> None:
+    assert result["status"] == "success"
+    assert "screening_run_screens" in result["message"]
+
+
+async def test_get_bullish_with_no_snapshot_says_to_run_the_screens(stub_service):
+    stub_service.bullish_result = []
+    stub_service.snapshot_exists = False
+
+    result = await tools.screening_get_bullish()
+
+    _assert_says_to_run_screens(result)
+    assert result["results"] == []
+    assert result["count"] == 0
+    assert stub_service.snapshot_calls == ["bullish"]
+
+
+async def test_get_bullish_with_a_snapshot_and_no_match_is_a_plain_empty_list(
+    stub_service,
+):
+    stub_service.bullish_result = []
+
+    result = await tools.screening_get_bullish(min_score=999)
+
+    assert result == {"status": "success", "results": [], "count": 0}
+
+
+async def test_get_bearish_with_no_snapshot_says_to_run_the_screens(stub_service):
+    stub_service.bearish_result = []
+    stub_service.snapshot_exists = False
+
+    _assert_says_to_run_screens(await tools.screening_get_bearish())
+    assert stub_service.snapshot_calls == ["bearish"]
+
+
+async def test_get_supply_demand_with_no_snapshot_says_to_run_the_screens(
+    stub_service,
+):
+    stub_service.supply_demand_result = []
+    stub_service.snapshot_exists = False
+
+    _assert_says_to_run_screens(await tools.screening_get_supply_demand())
+    assert stub_service.snapshot_calls == ["supply_demand"]
+
+
+async def test_get_by_criteria_with_no_snapshot_says_to_run_the_screens(stub_service):
+    stub_service.criteria_result = []
+    stub_service.snapshot_exists = False
+
+    _assert_says_to_run_screens(await tools.screening_get_by_criteria())
+    assert stub_service.snapshot_calls == ["bullish"]
+
+
+async def test_get_all_with_no_snapshot_says_to_run_the_screens(stub_service):
+    stub_service.bullish_result = []
+    stub_service.bearish_result = []
+    stub_service.supply_demand_result = []
+    stub_service.snapshot_exists = False
+
+    result = await tools.screening_get_all()
+
+    _assert_says_to_run_screens(result)
+    assert result["bullish"] == result["bearish"] == result["supply_demand"] == []
+
+
+async def test_get_all_with_one_stored_screen_has_no_message(stub_service):
+    stub_service.bullish_result = []
+    stub_service.supply_demand_result = []
+
+    assert "message" not in await tools.screening_get_all()
 
 
 # ---------------------------------------------------------------------------
@@ -276,36 +392,91 @@ async def test_run_screens_with_explicit_screen_runs_only_that_one(stub_service)
     assert stub_service.run_all_calls == 0
 
 
-def _assert_empty_universe_error(result: dict[str, Any]) -> None:
-    assert result["status"] == "error"
-    message = result["error"]
-    assert "No symbols are known locally yet" in message
-    assert "market_data_get_price_history" in message
-    assert "market_data_get_price_history_batch" in message
-    assert "run the screens again" in message
+async def test_run_screens_defaults_to_the_combined_universe(stub_service):
+    await tools.screening_run_screens()
+    await tools.screening_run_screens(screen="bullish")
+
+    assert stub_service.universes == ["combined", "combined"]
 
 
-async def test_run_screens_all_with_empty_universe_explains_how_to_add_symbols(
-    stub_service,
-):
-    stub_service.run_all_result = {
-        name: _run(name, screened=0, qualified=0)
-        for name in ("bullish", "bearish", "supply_demand")
-    }
+async def test_run_screens_passes_the_universe_to_the_service(stub_service):
+    await tools.screening_run_screens(universe="local")
+    await tools.screening_run_screens(screen="bearish", universe="local")
 
+    assert stub_service.universes == ["local", "local"]
+
+
+async def test_run_screens_reports_the_universe_once_at_the_top(stub_service):
     result = await tools.screening_run_screens()
 
-    _assert_empty_universe_error(result)
+    assert result["universe"] == {
+        "requested": "combined",
+        "used": "combined",
+        "symbols_local": 1,
+        "symbols_large_cap": 3,
+        "note": None,
+    }
+    for run in result["results"].values():
+        assert "universe" not in run
 
 
-async def test_run_screens_one_with_empty_universe_explains_how_to_add_symbols(
-    stub_service,
-):
-    stub_service.run_screen_result = _run("bullish", screened=0, qualified=0)
+async def test_run_screens_reports_a_fallback_to_local_symbols(stub_service):
+    note = "Yahoo's stock screener was unavailable."
+    stub_service.run_screen_result = _run(
+        "bullish", universe=_universe(used="local", large_cap=0, note=note)
+    )
 
     result = await tools.screening_run_screens(screen="bullish")
 
-    _assert_empty_universe_error(result)
+    assert result["status"] == "success"
+    assert result["universe"]["used"] == "local"
+    assert result["universe"]["note"] == note
+
+
+async def test_run_screens_unknown_universe_returns_error_payload(stub_service):
+    stub_service.raise_on_run_screen = ValueError("Unknown universe: 'sp500'")
+
+    result = await tools.screening_run_screens(screen="bullish", universe="sp500")
+
+    assert result == {"status": "error", "error": "Unknown universe: 'sp500'"}
+
+
+def _assert_explains_how_to_add_symbols(result: dict[str, Any]) -> None:
+    assert result["status"] == "error"
+    message = result["error"]
+    assert "market_data_get_price_history" in message
+    assert "market_data_get_price_history_batch" in message
+
+
+async def test_run_screens_local_with_no_symbols_explains_how_to_get_some(
+    stub_service,
+):
+    empty = _universe(requested="local", used="local", local=0, large_cap=0)
+    stub_service.run_all_result = {
+        name: _run(name, screened=0, qualified=0, universe=empty)
+        for name in ("bullish", "bearish", "supply_demand")
+    }
+
+    result = await tools.screening_run_screens(universe="local")
+
+    _assert_explains_how_to_add_symbols(result)
+    assert "No symbols are loaded locally yet" in result["error"]
+    assert 'universe="combined"' in result["error"]
+
+
+async def test_run_screens_combined_with_no_symbols_at_all_blames_yahoo(
+    stub_service,
+):
+    empty = _universe(used="local", local=0, large_cap=0, note="unused here")
+    stub_service.run_screen_result = _run(
+        "bullish", screened=0, qualified=0, universe=empty
+    )
+
+    result = await tools.screening_run_screens(screen="bullish")
+
+    _assert_explains_how_to_add_symbols(result)
+    assert "Yahoo" in result["error"]
+    assert "Try again later" in result["error"]
 
 
 async def test_run_screens_with_no_qualifiers_is_still_success(stub_service):

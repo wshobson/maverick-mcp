@@ -85,6 +85,14 @@ def _latest_date_for_screen(session: Session, screen: ScreenName) -> date | None
     ).scalar_one_or_none()
 
 
+def has_snapshot(session: Session, screen: ScreenName | None = None) -> bool:
+    """Whether rows are stored for ``screen``, or for any screen when omitted."""
+    statement = select(SCR_RESULTS.c.id).limit(1)
+    if screen is not None:
+        statement = statement.where(SCR_RESULTS.c.screen == screen)
+    return session.execute(statement).first() is not None
+
+
 def replace_screen_snapshot(
     session: Session,
     screen: ScreenName,

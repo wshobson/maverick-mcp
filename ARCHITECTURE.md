@@ -67,7 +67,9 @@ enter only through `platform/`.
 - `technical/`: RSI, MACD, support/resistance, and full technical analysis
   built on `market_data`'s price history.
 - `screening/`: Maverick bullish, bearish, and supply/demand screens;
-  computes and persists its own snapshot tables.
+  computes and persists its own snapshot tables. A run screens the symbols
+  the user loaded, then the largest US stocks from Yahoo's screener, up to
+  `SCR_UNIVERSE_MAX`.
 - `portfolio/`: position tracking with average-cost-basis, the risk
   dashboard, watchlists, and the trade journal. The largest domain; several
   sibling services (`PortfolioService`, `JournalService`) share one engine.
@@ -168,6 +170,9 @@ SQLite and PostgreSQL use native conflict-safe inserts and updates. The data
 layer's `write_price_bars` count is the number of distinct supplied dates,
 including updates. Nullable `md_stocks.history_refreshed_at` and
 `history_generation` columns migrate additively; older rows refresh on access.
+Nullable `md_stocks.auto_loaded` migrates the same way. It marks a symbol
+that only a screen loaded, so it stays out of the user's own symbols until
+the user fetches it; older rows are the user's.
 See the [database runbook](docs/runbooks/database-setup.md#adjusted-history-freshness)
 for freshness and provider limits.
 

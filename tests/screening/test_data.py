@@ -11,6 +11,7 @@ from maverick.platform.db import (
 )
 from maverick.screening.data import (
     METADATA,
+    has_snapshot,
     read_by_criteria,
     read_latest_all,
     read_top,
@@ -411,3 +412,17 @@ def test_screening_result_with_null_momentum_score_round_trips_as_none(factory):
         [round_tripped] = read_top(session, "bullish", limit=10)
 
     assert round_tripped.momentum_score is None
+
+
+def test_has_snapshot_reports_stored_rows_per_screen_and_overall(factory):
+    with session_scope(factory) as session:
+        assert not has_snapshot(session)
+        assert not has_snapshot(session, "bearish")
+        replace_screen_snapshot(
+            session, "bearish", "2026-07-19", [_result("XOM", screen="bearish")]
+        )
+
+    with session_scope(factory) as session:
+        assert has_snapshot(session)
+        assert has_snapshot(session, "bearish")
+        assert not has_snapshot(session, "bullish")

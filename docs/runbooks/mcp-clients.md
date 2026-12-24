@@ -515,5 +515,6 @@ to a file.
 `127.0.0.1`. Restart with `--host 0.0.0.0`, and read the warning in
 [Endpoint And Binding](#endpoint-and-binding) before you do.
 
-**Empty screening results.** Not a transport problem. There is no pre-seeded
-ticker universe; see `docs/runbooks/database-setup.md`.
+**Empty screening results.** Not a transport problem. The `screening_get_*`
+tools read stored results, so call `screening_run_screens` first; see
+`docs/runbooks/database-setup.md`.

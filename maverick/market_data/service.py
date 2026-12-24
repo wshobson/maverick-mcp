@@ -230,10 +230,15 @@ class MarketDataService:
             return read_price_range(session, symbol, start, end)
 
     def _prepare_history(
-        self, symbol: str, requested: list[date], now: datetime, today: date
+        self,
+        symbol: str,
+        requested: list[date],
+        now: datetime,
+        today: date,
+        auto_loaded: bool = False,
     ) -> HistoryRefresh | None:
         with session_scope(self._session_factory, sqlite_immediate=True) as session:
-            state = lock_history_state(session, symbol)
+            state = lock_history_state(session, symbol, auto_loaded=auto_loaded)
             stale = state.refreshed_at is None or not (
                 timedelta(0) <= now - state.refreshed_at < _HISTORY_REFRESH_INTERVAL
             )
@@ -304,7 +309,12 @@ class MarketDataService:
             )
 
     async def get_price_history(
-        self, symbol: str, start: date | None, end: date | None
+        self,
+        symbol: str,
+        start: date | None,
+        end: date | None,
+        *,
+        auto_loaded: bool = False,
     ) -> pd.DataFrame:
         """Refresh full adjusted snapshots on expansion, provisional bars, or 24h age.
 
@@ -312,6 +322,10 @@ class MarketDataService:
         response that has not been superseded. Failures leave the prior bars
         and freshness intact. A current market-date bar stays provisional
         until a later date's refresh, conservatively including after hours.
+
+        Pass ``auto_loaded=True`` when the user did not ask for this symbol
+        (a screen filling its universe), so a symbol first stored by this
+        call stays out of the user's own list until they load it themselves.
         """
         symbol = symbol.upper()
         now = self._clock().astimezone(UTC)
@@ -334,7 +348,7 @@ class MarketDataService:
         )
         if requested:
             refresh = await asyncio.to_thread(
-                self._prepare_history, symbol, requested, now, today
+                self._prepare_history, symbol, requested, now, today, auto_loaded
             )
             if refresh is not None:
                 sessions = await asyncio.to_thread(
@@ -410,6 +424,10 @@ class MarketDataService:
             if quote is not None:
                 result[name] = quote.change_percent
         return result
+
+    async def get_large_cap_symbols(self, limit: int) -> list[str]:
+        """Up to ``limit`` of the largest liquid US stocks, largest first."""
+        return await self._yf.large_caps(limit)
 
     async def get_movers(self, kind: str, limit: int) -> list[Mover]:
         if kind not in _MOVER_KINDS:

@@ -14,6 +14,7 @@ from maverick.screening.types import (
     ScreeningCriteria,
     ScreeningResult,
     ScreenRun,
+    ScreenUniverse,
 )
 
 __all__ = [
@@ -21,6 +22,7 @@ __all__ = [
     "ScreeningResult",
     "AllScreeningResults",
     "ScreenRun",
+    "ScreenUniverse",
     "ScreeningCriteria",
     "get_screening_settings",
     "configure",

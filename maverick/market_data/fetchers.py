@@ -25,9 +25,15 @@ _FINVIZ_TIMEOUT_SECONDS = 15.0
 # empty.
 _CLASS_SHARE_SYMBOL = re.compile(r"^[A-Z]{1,5}\.[A-Z]$")
 
+# Yahoo's screener returns at most this many rows for one request.
+_YAHOO_SCREEN_MAX_SIZE = 250
+_LARGE_CAP_MIN_MARKET_CAP = 10_000_000_000
+_LARGE_CAP_MIN_AVG_VOLUME = 1_000_000
+
 HistoryFn = Callable[..., pd.DataFrame]
 InfoFn = Callable[[str], dict[str, Any]]
 DownloadFn = Callable[..., dict[str, pd.DataFrame]]
+LargeCapsFn = Callable[[int], list[str]]
 MoverTierFn = Callable[[str, int], list[dict[str, Any]]]
 
 
@@ -58,6 +64,31 @@ def _default_download_fn(
         for symbol in symbols
         if symbol in raw.columns.get_level_values(0)
     }
+
+
+def _default_large_caps_fn(limit: int) -> list[str]:
+    """The largest liquid US stocks from Yahoo's screener, largest first."""
+    import yfinance as yf
+
+    # yfinance types an operand list as all strings or all numbers, but a
+    # comparison takes a field name and a number.
+    market_cap: list[Any] = ["intradaymarketcap", _LARGE_CAP_MIN_MARKET_CAP]
+    volume: list[Any] = ["avgdailyvol3m", _LARGE_CAP_MIN_AVG_VOLUME]
+    query = yf.EquityQuery(
+        "and",
+        [
+            yf.EquityQuery("eq", ["region", "us"]),
+            yf.EquityQuery("gt", market_cap),
+            yf.EquityQuery("gt", volume),
+        ],
+    )
+    response = yf.screen(
+        query,
+        size=min(limit, _YAHOO_SCREEN_MAX_SIZE),
+        sortField="intradaymarketcap",
+        sortAsc=False,
+    )
+    return [quote["symbol"] for quote in response["quotes"]]
 
 
 def _strip_tz(frame: pd.DataFrame) -> pd.DataFrame:
@@ -108,12 +139,14 @@ class YFinanceFetcher:
         info_fn: InfoFn | None = None,
         download_fn: DownloadFn | None = None,
         *,
+        large_caps_fn: LargeCapsFn | None = None,
         breaker_name: str = "yfinance",
         http_settings: HttpSettings | None = None,
     ) -> None:
         self._history_fn = history_fn or _default_history_fn
         self._info_fn = info_fn or _default_info_fn
         self._download_fn = download_fn or _default_download_fn
+        self._large_caps_fn = large_caps_fn or _default_large_caps_fn
         self._breaker_name = breaker_name
         self._http_settings = http_settings
 
@@ -153,6 +186,9 @@ class YFinanceFetcher:
     ) -> dict[str, pd.DataFrame]:
         frames = await self._call(self._download_fn, symbols, period)
         return {symbol: _strip_tz(frame) for symbol, frame in frames.items()}
+
+    async def large_caps(self, limit: int) -> list[str]:
+        return await self._call(self._large_caps_fn, limit)
 
     async def info(self, symbol: str) -> dict[str, Any]:
         info = await self._call(self._info_fn, symbol)
