@@ -107,6 +107,11 @@ def test_parse_simple_breakout():
         # A number written against the keyword still counts as the keyword.
         ("SMA50 over SMA200", "sma_cross", {"fast_period": 50, "slow_period": 200}),
         ("EMAs 8 and 21", "ema_cross", {"fast_period": 8, "slow_period": 21}),
+        (
+            "exponential moving average crossover 8 and 21",
+            "ema_cross",
+            {"fast_period": 8, "slow_period": 21},
+        ),
     ],
 )
 def test_parse_simple_matches_whole_words(description, strategy_type, parameters):

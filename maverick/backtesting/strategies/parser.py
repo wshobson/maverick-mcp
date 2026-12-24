@@ -81,6 +81,7 @@ class StrategyParser:
         if (
             _has_word(description_lower, "sma")
             or "moving average cross" in description_lower
+            and not _has_word(description_lower, "ema", "exponential")
         ):
             return self._parse_sma_strategy(description)
         elif _has_word(description_lower, "rsi"):

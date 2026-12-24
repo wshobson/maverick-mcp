@@ -302,3 +302,14 @@ class TestGenerateSearchQueries:
             "AAPL", "aggressive", max_searches=8
         )
         assert all("AAPL" in q for q in queries)
+
+
+def test_merge_search_results_keeps_something_of_every_search():
+    """The caller reads only the first few, and each search is paid for."""
+    first = [{"url": f"https://a.example/{n}"} for n in range(5)]
+    second = [{"url": f"https://b.example/{n}"} for n in range(2)]
+
+    merged = synthesis.merge_search_results([first, RuntimeError("down"), second])
+
+    assert merged[:4] == [first[0], second[0], first[1], second[1]]
+    assert len(merged) == 7

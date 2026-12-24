@@ -95,13 +95,14 @@ def generate_search_queries(
 def merge_search_results(
     outcomes: list[list[dict[str, Any]] | BaseException],
 ) -> list[dict[str, Any]]:
-    """Join the results of searches gathered with `return_exceptions=True`.
+    """Join the results of searches gathered with `return_exceptions=True`. The
+    searches take turns, because the caller reads only the first few results.
 
     When nothing was found and a provider hit its usage limit, raises
     `InsufficientEvidenceError` with the provider's message, which tells the user
     what to do next.
     """
-    results: list[dict[str, Any]] = []
+    found: list[list[dict[str, Any]]] = []
     limit: SearchLimitError | None = None
     for outcome in outcomes:
         if isinstance(outcome, BaseException):
@@ -109,7 +110,8 @@ def merge_search_results(
             if isinstance(outcome, SearchLimitError):
                 limit = outcome
         else:
-            results.extend(outcome)
+            found.append(outcome)
+    results = take_turns(*found)
     if limit is not None and not results:
         raise InsufficientEvidenceError(str(limit))
     return results
