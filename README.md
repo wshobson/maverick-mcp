@@ -215,7 +215,7 @@ which universe was used and how many symbols came from each source. See the
 | `portfolio_watchlist_create` | Create a named watchlist (mutates). |
 | `portfolio_watchlist_add` | Add a ticker to a watchlist (mutates). |
 | `portfolio_watchlist_remove` | Remove a ticker from a watchlist (mutates). |
-| `portfolio_watchlist_brief` | Quotes and analysis for the symbols on a watchlist. |
+| `portfolio_watchlist_brief` | Prices, notes, and days on the list for the symbols on a watchlist. |
 | `portfolio_journal_add_trade` | Log a new open trade; optional ISO `entry_date` records a past trade (mutates). |
 | `portfolio_journal_close_trade` | Close an open trade; profit or loss calculated automatically (mutates). |
 | `portfolio_journal_list_trades` | List journal trades, optionally filtered. |
@@ -268,7 +268,7 @@ file lists the supported settings.
 
 | Setting | Purpose |
 | --- | --- |
-| `DATABASE_URL` | Select SQLite or PostgreSQL. Local processes default to `sqlite:///maverick.db`; containers default to `sqlite:////data/maverick.db`. |
+| `DATABASE_URL` | Select SQLite or PostgreSQL. By default the server uses `maverick.db` in the folder it starts in if that file exists, and otherwise `~/.maverick-mcp/maverick.db`. Containers default to `sqlite:////data/maverick.db`. |
 | `REDIS_HOST` | Enable Redis caching. Otherwise the server uses memory and SQLite. |
 | `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL` | Configure the language model for research and natural-language strategy parsing. |
 | `LLM_BASE_URL` | Set a custom endpoint, required for `openai_compatible`. |

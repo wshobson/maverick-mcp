@@ -13,6 +13,15 @@ SHARES_SCALE = 8
 COST_SCALE = 4
 
 
+def clean_symbol(symbol: str) -> str:
+    """A symbol as watchlists and the journal store it: trimmed and in upper
+    case. Nothing else changes, so BRK.B and BRK-B stay different."""
+    cleaned = symbol.strip().upper()
+    if not cleaned:
+        raise ValueError("symbol must not be blank")
+    return cleaned
+
+
 class PositionPayload(BaseModel):
     ticker: str
     shares: Decimal = Field(gt=0)
@@ -103,7 +112,7 @@ class ComparisonResult(BaseModel):
     technical, volume, rankings) are nested dicts, not sub-models."""
 
     comparison: dict[str, dict[str, Any]]
-    best_performer: str
+    best_performer: str | None
     strongest_trend: str
     period_days: int
     as_of: str
@@ -164,6 +173,14 @@ class RiskDashboard(BaseModel):
     position_count: int
 
 
+class RiskDashboardResult(RiskDashboard):
+    """The dashboard of a saved portfolio. `valued_at_cost` lists the holdings
+    whose price could not be fetched, which count at average cost. The alerts
+    and the position check have the same field."""
+
+    valued_at_cost: list[str]
+
+
 class PositionRiskImpact(BaseModel):
     """The prospective position's own contribution to the projected dashboard."""
 
@@ -181,6 +198,7 @@ class PositionRiskCheck(BaseModel):
     current: RiskDashboard
     projected: RiskDashboard
     new_position: PositionRiskImpact
+    valued_at_cost: list[str] = Field(default_factory=list)
 
 
 class RegimeAdjustedSizing(BaseModel):
@@ -212,6 +230,7 @@ class RiskAlertsResult(BaseModel):
     alert_count: int
     alerts: list[RiskAlert]
     position_count: int
+    valued_at_cost: list[str] = Field(default_factory=list)
 
 
 class WatchlistPayload(BaseModel):
@@ -298,7 +317,10 @@ class StrategyPerformancePayload(BaseModel):
     """Aggregated performance for a strategy tag (`strategy_performance`
     table), persisted and only recomputed when a tagged trade closes --
     reading this before any trade with the tag has closed returns nothing
-    (the service layer reports `found: False`), matching legacy exactly."""
+    (the service layer reports `found: False`), matching legacy exactly.
+
+    `profit_factor` is None when the tag has no losing trades: there is no
+    loss to divide by."""
 
     strategy_tag: str
     period: str
@@ -308,4 +330,4 @@ class StrategyPerformancePayload(BaseModel):
     avg_win: float
     avg_loss: float
     expectancy: float
-    profit_factor: float
+    profit_factor: float | None

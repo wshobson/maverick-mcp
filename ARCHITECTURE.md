@@ -134,7 +134,8 @@ returned to the client labeled as data, never blended into instructions.
 
 ## Data And Cache
 
-- SQLite is the default local path (`DATABASE_URL` unset -> `sqlite:///maverick.db`).
+- SQLite is the default. With `DATABASE_URL` unset it uses `maverick.db` in the
+  working folder if that file exists, and otherwise `~/.maverick-mcp/maverick.db`.
 - PostgreSQL is supported via `DATABASE_URL`/`POSTGRES_URL` for larger local
   datasets.
 - Every domain that owns tables calls `platform.db.ensure_schema`, which

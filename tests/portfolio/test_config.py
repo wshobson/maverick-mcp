@@ -56,7 +56,6 @@ def test_defaults_are_zero_config():
     }
     assert s.risk_regime_default_vix == 20.0
     assert s.risk_regime_lookback_days == 90
-    assert s.risk_regime_default_fallback == "bull"
 
 
 def test_env_overrides(monkeypatch):

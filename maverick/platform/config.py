@@ -2,6 +2,7 @@
 
 import os
 from functools import lru_cache
+from pathlib import Path
 
 from pydantic import BaseModel, Field, SecretStr
 
@@ -45,6 +46,24 @@ def _is_ci() -> bool:
     return _clean_bool("CI", False) or _clean_bool("GITHUB_ACTIONS", False)
 
 
+def _default_data_file(name: str) -> str:
+    """Where the data file ``name`` lives when no setting says.
+
+    A file in the working folder stays in use, because that was the only default
+    before 1.3.0. Otherwise it goes in the user's home folder: an MCP client can
+    start the server in any folder, and `/` is not writable. The working folder
+    is the fallback for an account without a usable home folder.
+    """
+    if Path(name).exists():
+        return name
+    try:
+        folder = Path.home() / ".maverick-mcp"
+        folder.mkdir(mode=0o700, exist_ok=True)
+    except (OSError, RuntimeError):
+        return name
+    return str(folder / name)
+
+
 def _resolve_database_url() -> str:
     if _is_ci():
         return "sqlite:///:memory:"
@@ -54,7 +73,7 @@ def _resolve_database_url() -> str:
     url = _clean_env("POSTGRES_URL")
     if url:
         return url
-    return "sqlite:///maverick.db"
+    return f"sqlite:///{_default_data_file('maverick.db')}"
 
 
 def _resolve_pool_max_overflow() -> int:
@@ -118,7 +137,9 @@ class CacheSettings(BaseModel):
     memory_max_items: int = 1000
     memory_max_bytes: int = 100 * 1024 * 1024
     sqlite_path: str = Field(
-        default_factory=lambda: _env_str("CACHE_SQLITE_PATH", "maverick_cache.db")
+        default_factory=lambda: (
+            _clean_env("CACHE_SQLITE_PATH") or _default_data_file("maverick_cache.db")
+        )
     )
 
 

@@ -24,12 +24,18 @@ schema changes are additive, and there is nothing to run manually.
 
 ## Default SQLite
 
-```bash
-export DATABASE_URL=sqlite:///maverick.db
-make dev-stdio
-```
+SQLite is the lowest-friction path and is enough for normal local MCP use. It
+needs no setting. The server picks the database file in this order:
 
-SQLite is the lowest-friction path and is enough for normal local MCP use.
+1. The file that `DATABASE_URL` names, for example `sqlite:////data/stocks.db`.
+2. `maverick.db` in the folder the server starts in, if it exists. Before
+   v1.3.0 this was the only default, so an existing database stays in use.
+3. `~/.maverick-mcp/maverick.db`. The server creates the folder.
+
+The cache file `maverick_cache.db` follows the same order, with
+`CACHE_SQLITE_PATH` as its setting. An MCP client can start the server in any
+folder, so to move an existing database to the default place, stop the server
+and move both files to `~/.maverick-mcp/`.
 
 ## Docker data storage
 
