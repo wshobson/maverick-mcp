@@ -177,15 +177,15 @@ c: check
 # Docker commands
 docker-up:
 	@echo "Starting Docker services..."
-	@docker-compose up --build -d
+	@docker compose up --build -d
 
 docker-down:
 	@echo "Stopping Docker services..."
-	@docker-compose down
+	@docker compose down
 
 docker-logs:
 	@echo "Following Docker logs (Ctrl+C to stop)..."
-	@docker-compose logs -f
+	@docker compose logs -f
 
 # Build the Claude Desktop .mcpb bundle (see scripts/build_mcpb.py).
 # Validate before release-attach: npx @anthropic-ai/mcpb validate dist/manifest.json

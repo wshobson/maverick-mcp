@@ -36,19 +36,22 @@ jobs:
           fi
 
       - name: Checkout repository
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
           persist-credentials: true
 
       - name: Run Claude Code
         id: claude
-        uses: anthropics/claude-code-action@756cc22e19660d20e8cc9496b4f242475a7f7790 # v1.0.235
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ github.token }}
           additional_permissions: |
             actions: read
+          # acceptEdits keeps allowedTools a strict list. The action's default,
+          # auto mode, can also run tools that are not on it.
           claude_args: |
             --model claude-opus-5-5
+            --permission-mode acceptEdits
             --allowedTools "Edit,Write,Read,Grep,Glob,Bash(uv:*),Bash(make:*),Bash(pytest:*),Bash(ruff:*),Bash(ty:*),Bash(gh:*),mcp__github_inline_comment__create_inline_comment"
