@@ -446,6 +446,32 @@ async def test_run_ml_strategy_backtest_each_branch(ohlcv, strategy_type):
     assert result.ml_metrics["strategy_type"] == strategy_type
 
 
+async def test_run_ml_strategy_backtest_adaptive_arguments_have_an_effect(ohlcv):
+    service = _service(StubMarketData(ohlcv))
+
+    async def equity(**kwargs):
+        result = await service.run_ml_strategy_backtest(
+            "AAPL", strategy_type="adaptive", **kwargs
+        )
+        assert result.ml_metrics["final_parameters"].keys() == {
+            "fast_period",
+            "slow_period",
+        }
+        assert len(result.equity_curve) == 80  # the test days only
+        return result.equity_curve
+
+    slow = await equity(learning_rate=0.01)
+    fast = await equity(learning_rate=0.1)
+    random = await equity(adaptation_method="random_search")
+
+    assert slow != fast
+    assert random not in (slow, fast)
+    assert random == await equity(adaptation_method="random_search")  # seeded
+
+    with pytest.raises(ValueError, match="Use one of: gradient, random_search"):
+        await equity(adaptation_method="newton")
+
+
 async def test_run_ml_strategy_backtest_reports_feature_importance(ohlcv):
     service = _service(StubMarketData(ohlcv))
 

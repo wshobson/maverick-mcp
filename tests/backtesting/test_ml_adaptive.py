@@ -18,6 +18,9 @@ import pytest
 
 pytest.importorskip("sklearn")
 
+from maverick.backtesting.service_support import (  # noqa: E402
+    SimpleMovingAverageStrategy,
+)
 from maverick.backtesting.strategies.ml.adaptive import AdaptiveStrategy  # noqa: E402
 from maverick.backtesting.strategies.ml.hybrid_adaptive import (  # noqa: E402
     HybridAdaptiveStrategy,
@@ -26,7 +29,7 @@ from maverick.backtesting.strategies.ml.online_learning import (  # noqa: E402
     OnlineLearningStrategy,
 )
 
-from .conftest import MockStrategy
+from .conftest import MockStrategy, SilentStrategy
 
 
 class TestAdaptiveStrategy:
@@ -40,7 +43,7 @@ class TestAdaptiveStrategy:
         strategy = AdaptiveStrategy(
             MockStrategy(), adaptation_method="gradient", learning_rate=0.01
         )
-        strategy.adapt_parameters_gradient(0.5)
+        strategy.adapt_parameters_gradient({"threshold": 0.5, "window": 0.5})
         assert strategy.base_strategy.parameters["threshold"] == pytest.approx(0.020005)
         assert strategy.base_strategy.parameters["window"] == pytest.approx(20.005)
 
@@ -116,10 +119,97 @@ class TestAdaptiveStrategy:
         assert exit_a.equals(exit_b)
         assert len(strategy_a.performance_history) > 0
 
+    @pytest.mark.parametrize("method", ["gradient", "random_search"])
+    def test_signals_use_only_past_prices(self, ohlcv, method):
+        """Cutting the future off must not change any signal before the cut."""
+
+        def signals(data):
+            strategy = AdaptiveStrategy(
+                SimpleMovingAverageStrategy(),
+                adaptation_method=method,
+                learning_rate=0.1,
+                random_state=1,
+            )
+            return strategy.generate_signals(data)
+
+        full_entry, full_exit = signals(ohlcv)
+        assert full_entry.any() and full_exit.any()
+        for cut in (60, 137, 250, 311):
+            entry, exit_ = signals(ohlcv.iloc[:cut])
+            pd.testing.assert_series_equal(entry, full_entry.iloc[:cut])
+            pd.testing.assert_series_equal(exit_, full_exit.iloc[:cut])
+
+    @pytest.mark.parametrize("method", ["gradient", "random_search"])
+    def test_periods_adapt_and_stay_usable(self, ohlcv, method):
+        strategy = AdaptiveStrategy(
+            SimpleMovingAverageStrategy(),
+            adaptation_method=method,
+            learning_rate=0.1,
+            random_state=1,
+        )
+        entry, _ = strategy.generate_signals(ohlcv)
+        plain, _ = SimpleMovingAverageStrategy().generate_signals(ohlcv)
+
+        assert not entry.equals(plain)
+        history = strategy.get_adaptation_history()["parameter_history"]
+        assert len(history) == len(strategy.performance_history) == 35
+        assert len({(p["fast_period"], p["slow_period"]) for p in history}) > 1
+
+    def test_learning_rate_sets_how_far_the_periods_move(self, ohlcv):
+        def moved(learning_rate):
+            strategy = AdaptiveStrategy(
+                SimpleMovingAverageStrategy(), learning_rate=learning_rate
+            )
+            strategy.generate_signals(ohlcv.iloc[:120])
+            return abs(strategy.base_strategy.parameters["fast_period"] - 10)
+
+        assert moved(0) == 0
+        assert 0 < moved(0.01) < moved(0.05)
+
+    def test_random_search_keeps_only_improvements(self, ohlcv, monkeypatch):
+        """With no improvement possible the parameters stay as they were."""
+        strategy = AdaptiveStrategy(
+            SimpleMovingAverageStrategy(),
+            adaptation_method="random_search",
+            random_state=1,
+        )
+        monkeypatch.setattr(strategy, "calculate_performance_metric", lambda _: 0.0)
+        strategy.generate_signals(ohlcv)
+
+        assert strategy.base_strategy.parameters == strategy.original_parameters
+
+    def test_performance_counts_every_day_a_position_is_held(self):
+        """Bought at bar 0 and sold at bar 3: bars 1, 2 and 3 earn, bar 4 does not."""
+
+        class _BuyThenSell(SilentStrategy):
+            def generate_signals(self, data):
+                entry, exit_ = super().generate_signals(data)
+                entry.iloc[0] = exit_.iloc[3] = True
+                return entry, exit_
+
+        data = pd.DataFrame({"close": [100.0, 110.0, 99.0, 108.9, 54.45]})
+        strategy = AdaptiveStrategy(_BuyThenSell("base"), lookback_period=4)
+        earned = pd.Series([0.10, -0.10, 0.10, 0.0])
+
+        assert strategy.trailing_performance(data) == pytest.approx(
+            earned.mean() / earned.std() * np.sqrt(252)
+        )
+
+    def test_a_second_run_starts_from_the_original_parameters(self, ohlcv):
+        """Parameters tuned on later prices must not reach a new run."""
+        strategy = AdaptiveStrategy(SimpleMovingAverageStrategy(), learning_rate=0.1)
+        first, _ = strategy.generate_signals(ohlcv)
+        second, _ = strategy.generate_signals(ohlcv)
+        pd.testing.assert_series_equal(first, second)
+
+    def test_unknown_adaptation_method_raises(self):
+        with pytest.raises(ValueError, match="Use one of: gradient, random_search"):
+            AdaptiveStrategy(MockStrategy(), adaptation_method="newton")
+
     def test_reset_to_original(self):
         base = MockStrategy()
         strategy = AdaptiveStrategy(base, adaptation_method="gradient")
-        strategy.adapt_parameters_gradient(0.5)
+        strategy.adapt_parameters_gradient({"threshold": 0.5, "window": 0.5})
         assert strategy.base_strategy.parameters != strategy.original_parameters
         strategy.reset_to_original()
         assert strategy.base_strategy.parameters == strategy.original_parameters

@@ -564,8 +564,26 @@ Run a backtest using an ML-enhanced strategy.
 - `model_type` (str, default: "random_forest")
 - `n_estimators` (int, default: 100)
 - `max_depth` (int, optional)
-- `learning_rate` (float, default: 0.01)
-- `adaptation_method` (str, default: "gradient"): `gradient` or `random_search`
+- `learning_rate` (float, default: 0.01): step size of the `gradient` method
+- `adaptation_method` (str, default: "gradient"): `gradient` or `random_search`; any other value is an error
+
+**The `adaptive` strategy** starts as a 10/20 SMA crossover and walks through the
+whole range in blocks of 10 bars. Before each block, once 50 bars are known, it
+scores the crossover by the Sharpe ratio of its last 50 daily returns, using
+only prices before the block, and then changes the two periods:
+
+- `gradient` scores each period one day longer and one day shorter. Half the
+  difference, times `learning_rate`, times 10 days (fast) or 20 days (slow), is
+  added to the period.
+- `random_search` draws a random change with a standard deviation of 10% for each
+  period and keeps the pair only if it scores better. The draws are seeded, so
+  the same call gives the same result.
+
+Periods stay within 2 to 50 (fast) and 5 to 200 (slow) days, are rounded for
+trading, and the fast one is kept below the slow one. Tuning runs through the
+training days, but only the test days are traded.
+`ml_metrics.final_parameters` has the periods in use at the end. A 50-day Sharpe
+ratio is noisy, so an adapted crossover can do worse than a fixed one.
 
 **Returns** (`MLBacktestResult`; `trades` rows have the same shape as
 `backtesting_run_backtest`'s):

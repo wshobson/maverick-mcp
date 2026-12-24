@@ -113,6 +113,7 @@ class _ExtendedBacktestingMixin(_WalkForwardMixin):
                     base,
                     learning_rate=learning_rate,
                     adaptation_method=adaptation_method,
+                    random_state=42,
                 )
                 training_metrics = {
                     "adaptation_method": adaptation_method,
@@ -143,7 +144,15 @@ class _ExtendedBacktestingMixin(_WalkForwardMixin):
             else:
                 raise ValueError(f"Unsupported ML strategy type: {strategy_type}")
 
-            entries, exits = ml_strategy.generate_signals(test_data)
+            # The adaptive strategy tunes itself on earlier prices only, so it walks
+            # through the training days too; every strategy trades only the test days.
+            adaptive = isinstance(ml_strategy, AdaptiveStrategy)
+            entries, exits = (
+                signals.iloc[-len(test_data) :]
+                for signals in ml_strategy.generate_signals(
+                    frame if adaptive else test_data
+                )
+            )
             full_result = engine.run_backtest(
                 test_data,
                 entries,
@@ -172,6 +181,10 @@ class _ExtendedBacktestingMixin(_WalkForwardMixin):
             get_ra = getattr(ml_strategy, "get_regime_analysis", None)
             if get_ra is not None:
                 ml_metrics["regime_analysis"] = get_ra()
+            if adaptive:
+                ml_metrics["final_parameters"] = ml_strategy.usable_parameters(
+                    ml_strategy.base_strategy.parameters
+                )
             get_sw = getattr(ml_strategy, "get_strategy_weights", None)
             if get_sw is not None:
                 ml_metrics["strategy_weights"] = get_sw()

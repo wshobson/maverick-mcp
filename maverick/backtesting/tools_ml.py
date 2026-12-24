@@ -47,22 +47,26 @@ async def backtesting_run_ml_strategy_backtest(
             crossovers by market regime, the fastest in the weakest regime. Its
             averages start again at each switch, so it often makes no trades. "ensemble" trades when a 10/20-day and a
             5/15-day SMA crossover agree. "adaptive" (or "online_learning")
-            currently gives the same trades as a plain 10/20-day SMA crossover.
-            Default "ml_predictor".
+            trades a 10/20-day SMA crossover and changes both lengths every 10 days
+            toward what scored better over the last 50. Default "ml_predictor".
         start_date: First day of prices as YYYY-MM-DD. Default: 730 days before
             end_date.
         end_date: Last day of prices as YYYY-MM-DD. Default: today.
         initial_capital: Starting cash in the price currency. Default 10000.
-        train_ratio: Fraction of the days used for training, between 0 and 1. For
-            "ensemble" and "adaptive", which do not train, it only sets where
-            testing starts. Default 0.8.
+        train_ratio: Fraction of the days used for training, between 0 and 1.
+            "adaptive" tunes in these days and goes on tuning in the test days.
+            For "ensemble", which does not train, it only sets where testing
+            starts. Default 0.8.
         model_type: Only "random_forest" is supported. For "ml_predictor".
         n_estimators: Number of trees, for "ml_predictor". More take longer. Default
             100.
         max_depth: Most levels in each tree, for "ml_predictor". Default: no limit.
-        learning_rate: For "adaptive". Currently has no effect on the result.
-        adaptation_method: "gradient" or "random_search", for "adaptive". Currently
-            has no effect on the result.
+        learning_rate: For "adaptive" with "gradient": how far the lengths move at
+            each change. The default 0.01 often moves them by only a day or two
+            in all; 0.1 moves them further.
+        adaptation_method: For "adaptive". "gradient" moves each length toward the
+            better score, and "random_search" tries a random change and keeps it if
+            it scores better. Any other name is an error. Default "gradient".
     """
     try:
         service = require_service()
