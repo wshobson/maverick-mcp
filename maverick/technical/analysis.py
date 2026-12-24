@@ -125,10 +125,6 @@ def analyze_macd(df: pd.DataFrame, settings: TechnicalSettings) -> MACDAnalysis:
         indicator_signal = "bullish"
     elif macd_val < signal_val and hist_val < 0:
         indicator_signal = "bearish"
-    elif macd_val > signal_val and macd_val < 0:
-        indicator_signal = "improving"
-    elif macd_val < signal_val and macd_val > 0:
-        indicator_signal = "weakening"
     else:
         indicator_signal = "neutral"
 
