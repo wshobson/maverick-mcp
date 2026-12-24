@@ -32,7 +32,7 @@ or provide financial advice. Market data can be delayed, incomplete, or wrong.
 | Portfolio tracking | Record positions, calculate average cost and profit or loss, review risk, manage watchlists, and keep a trade journal. |
 | Optional backtesting and research | Test strategies on historical data, compare results, or research companies and sectors with source citations. |
 
-The `v1.3.0` release has 49 core tools, 12 optional backtesting tools, and 3
+The `v1.3.1` release has 49 core tools, 12 optional backtesting tools, and 3
 optional research tools.
 
 Daily history supports US stock symbols and the exchange suffixes `.L`, `.T`,
@@ -114,7 +114,7 @@ it local unless you have configured separate access controls.
 ### Docker with persistent data
 
 Build the image from source as shown below, or run the published
-`ghcr.io/wshobson/maverick-mcp:1.3.0` image with the same options.
+`ghcr.io/wshobson/maverick-mcp:1.3.1` image with the same options.
 
 ```bash
 cp .env.example .env

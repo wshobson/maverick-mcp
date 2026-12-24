@@ -2,7 +2,7 @@
 
 **Status (2026-12-24):** the listing at
 <https://glama.ai/mcp/servers/wshobson/maverick-mcp> is claimed, builds from
-this repository, and has a release for v1.3.0. The description, build settings,
+this repository, and has releases from v1.3.0 on. The description, build settings,
 and related servers are edited on Glama, not in this repository.
 
 `glama.json` at the repository root names the maintainers. Its schema is
