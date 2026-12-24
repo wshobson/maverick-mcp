@@ -485,8 +485,15 @@ boolean rather than `"status": "success"` (only the exception path returns
 
 `"method"` is `"llm"` for a successful model-backed parse or
 `"simple_degraded"` whenever it fell back to keyword parsing. `"success"`
-is `false` (with the same shape) when the parsed configuration doesn't
-validate against the matched template's required parameters.
+is `false` (with the same shape) when the model named an unknown strategy or
+left out a required parameter. `message` then says which, and `strategy` holds
+only what was read: no defaults are filled in.
+
+Keyword parsing matches whole words, so "mean reversion" is not read as RSI. It
+takes the RSI period from forms such as "RSI 21 period", "14-day RSI" or
+"RSI(21)", and reads "RSI 20/80" as the two levels. For momentum, a whole number
+from 5 to 252 is the lookback, and a percentage or a decimal is the threshold;
+numbers outside those ranges are ignored.
 
 ## Available Strategies
 
