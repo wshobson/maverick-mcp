@@ -30,12 +30,16 @@ build from 2026-07-22 to 2026-12-23 failed because the CMD still ran
 
 ## After each release
 
-Auto-Release is on, but it did not pick up v1.3.0. If Admin > Releases does not
-show the new version within a few minutes:
+First create the GitHub release, because Auto-Release follows GitHub releases. Then
+click Admin > Repository > **Sync Server**, so that Glama sees the new commit. For
+v1.3.1, Glama then built the server and published the release, with the GitHub
+release notes, in about a minute.
 
-1. Admin > Repository > **Sync Server**, so that Glama sees the new commit.
-2. Admin > Dockerfile > **Build**, and wait until the test passes.
-3. **Make Release** beside that test. Set the version, because Glama suggests the
+If Admin > Releases still does not show the new version after a few minutes, as
+happened with v1.3.0:
+
+1. Admin > Dockerfile > **Build**, and wait until the test passes.
+2. **Make Release** beside that test. Set the version, because Glama suggests the
    next patch number.
 
 A listing description can have at most 400 characters.
