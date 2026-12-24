@@ -110,23 +110,22 @@ async def portfolio_add_position(
 
     Use this for one purchase, or to add shares to a ticker already held. It only
     keeps a record and never sends an order to a broker. For a file with several
-    holdings use portfolio_import_positions. To log a trade with its reason and exit
-    use portfolio_journal_add_trade, which does not change the portfolio.
+    holdings use portfolio_import_positions. To log a trade with its reason and exit,
+    without changing the portfolio, use portfolio_journal_add_trade.
 
-    If the ticker is already held, the purchase is averaged in: the new average cost
-    is total cost divided by total shares, and the earlier purchase date and the first
-    notes are kept. Every call adds shares, so do not repeat one that succeeded. To
-    correct a mistake, remove the whole position with portfolio_remove_position and
-    enter it again.
+    If the ticker is already held, the average cost becomes total cost divided by
+    total shares, and the earlier purchase date and the first notes are kept. Every
+    call adds shares, so do not repeat one that succeeded. To correct a mistake,
+    remove the whole position with portfolio_remove_position and enter it again.
 
     Returns `position`: ticker, shares, average cost per share, total cost, purchase
-    date, notes, and sector. Shares and costs are decimal strings. The sector is
-    looked up on Yahoo Finance and is null when none is found. The ticker is not
-    checked, so a mistyped one is saved.
+    date, notes, and sector. Shares and costs are decimal strings. The sector comes
+    from Yahoo Finance and is null when none is found.
 
     Args:
         ticker: Stock or ETF symbol, for example AAPL, SPY, or BRK.B. Symbols with an
-            exchange suffix, such as VOD.L, are rejected.
+            exchange suffix, such as VOD.L, are rejected. Nothing checks that the
+            symbol exists, so a mistyped one is saved.
         shares: Number of shares bought, above 0 and at most 1,000,000,000. Fractions
             are allowed.
         purchase_price: Price paid per share, not the total, in US dollars. Above 0
@@ -169,13 +168,12 @@ async def portfolio_get_my_portfolio(
     date, notes, sector, current price, current value, and unrealized profit or loss
     in dollars and percent (shares and costs are decimal strings); `metrics`, with
     total invested, total value, profit or loss, and number of positions; and
-    `sector_exposure`, each sector's share of total value as a fraction (0.25 is 25
-    percent).
+    `sector_exposure`, each sector's share of total value as a fraction.
 
-    Positions are what the user recorded here, not a live brokerage account. Prices
-    come from Yahoo Finance, can be delayed, and are cached for about a minute. If a
-    price cannot be fetched, that position's price fields are null and the totals
-    count it at average cost.
+    Positions are what the user recorded here, not a brokerage account. Prices come
+    from Yahoo Finance, can be delayed, and are cached for about a minute. If one
+    cannot be fetched, that position's price fields are null and the totals count it
+    at average cost.
 
     Args:
         user_id: Label for the owner of the portfolio, matched exactly. Default

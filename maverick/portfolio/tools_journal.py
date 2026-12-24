@@ -18,10 +18,17 @@ functions from this module; this module needs nothing back from
 
 from datetime import datetime
 from decimal import Decimal
-from typing import Any
+from typing import Annotated, Any
+
+from pydantic import Field
 
 from maverick.portfolio.service_journal import JournalService
 from maverick.portfolio.types import JournalEntryPayload
+
+# The enum is only for the client to read. `Literal` would also reject "LONG",
+# which the service accepts, and would turn its error result into a failed call.
+_Side = Annotated[str, Field(json_schema_extra={"enum": ["long", "short"]})]
+_TradeStatus = Annotated[str, Field(json_schema_extra={"enum": ["open", "closed"]})]
 
 _journal_service: JournalService | None = None
 
@@ -52,7 +59,7 @@ def _trade_payload(entry: JournalEntryPayload) -> dict[str, Any]:
 
 async def portfolio_journal_add_trade(
     symbol: str,
-    side: str,
+    side: _Side,
     entry_price: float,
     shares: float,
     rationale: str | None = None,
@@ -123,13 +130,13 @@ async def portfolio_journal_close_trade(
     """Close an open journal trade at an exit price and save its profit or loss.
 
     `pnl` is (exit - entry) x shares for a long trade and (entry - exit) x shares for
-    a short one, rounded to cents, without fees. It then updates the statistics that
-    portfolio_get_strategy_performance returns for each of the trade's tags.
+    a short one, rounded to cents, without fees. The statistics in
+    portfolio_get_strategy_performance are updated for each of the trade's tags.
 
-    This closes the whole trade: there is no partial close. The exit date is always
-    the time of the call. A closed trade cannot be reopened or edited, so confirm the
-    price first. It does not change portfolio holdings and sends no order: to record
-    the sale of a holding use portfolio_remove_position.
+    A closed trade cannot be reopened or edited, so confirm the price first. This
+    closes the whole trade, with no partial close, and the exit date is always the
+    time of the call. It does not change portfolio holdings and sends no order: to
+    record the sale of a holding use portfolio_remove_position.
 
     Returns the trade with `exit_price`, `exit_date`, `pnl`, and `trade_status`
     "closed". An unknown ID, or a trade that is already closed, returns an error and
@@ -156,7 +163,7 @@ async def portfolio_journal_close_trade(
 
 async def portfolio_journal_list_trades(
     symbol: str | None = None,
-    status: str | None = None,
+    status: _TradeStatus | None = None,
     strategy_tag: str | None = None,
     limit: int = 50,
 ) -> dict[str, Any]:
@@ -207,12 +214,12 @@ async def portfolio_journal_review(entry_id: int) -> dict[str, Any]:
 
     Returns the same fields as the list (symbol, side, prices, shares, dates,
     rationale, tags, notes, and `pnl` in dollars) plus `pnl_pct`, the percent gain or
-    loss on the entry price. A gain is positive for both long and short trades. Both
+    loss on the entry price, positive for a gain on long and short trades alike. Both
     are null while the trade is open. Here `trade_status` is "open" or "closed", and
     `status` is only the result of this call.
 
-    It returns the stored record and does not judge the trade. An unknown ID returns
-    `found` false, not an error. Reads only the local database.
+    It does not judge the trade. An unknown ID returns `found` false, not an error.
+    Reads only the local database.
 
     Args:
         entry_id: ID of the trade, from portfolio_journal_list_trades or
@@ -237,16 +244,16 @@ async def portfolio_get_strategy_performance(
     """Get win, loss, and expectancy statistics for journal trades by strategy tag.
 
     Use this for "how is my breakout strategy doing", or set `compare` to rank every
-    strategy. It covers trades logged in the journal, not simulations: to test a
-    strategy on past prices use backtesting_run_backtest, if it is installed. To see
-    the trades themselves use portfolio_journal_list_trades.
+    strategy. It covers trades logged in the journal: to test a strategy on past
+    prices use backtesting_run_backtest, if it is installed. To see the trades
+    themselves use portfolio_journal_list_trades.
 
-    Returns `win_count`, `loss_count`, `total_trades` (without break-even trades),
-    `total_pnl`, `avg_win`, `avg_loss` (a positive number), `expectancy` (average
-    dollars per win or loss), and `profit_factor` (total won divided by total lost),
-    over all closed trades with the tag. `profit_factor` is null when the tag has no
-    losing trades, since there is nothing to divide by. With `compare`, returns
-    `strategies`, each with these fields and a `rank`, highest expectancy first.
+    Returns, over all closed trades with the tag, `win_count`, `loss_count`,
+    `total_trades` (without break-even trades), `total_pnl`, `avg_win`, `avg_loss` (a
+    positive number), `expectancy` (average dollars per win or loss), and
+    `profit_factor` (total won divided by total lost), which is null when the tag has
+    no losing trades. With `compare`, returns `strategies`, each with these fields and
+    a `rank`, highest expectancy first.
 
     Statistics are saved when portfolio_journal_close_trade closes a tagged trade. A
     tag with no closed trades returns `found` false. Reads only the local database.

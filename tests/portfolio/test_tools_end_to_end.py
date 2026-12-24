@@ -319,3 +319,41 @@ async def test_risk_tools_list_the_holdings_they_value_at_cost(call, market_data
     assert unpriced[0]["total_value"] == 3000.0
     assert "drawdown" not in [alert["alert_type"] for alert in unpriced[1]["alerts"]]
     assert "valued_at_cost" not in unpriced[2]["current"]
+
+
+# -- allowed values in the input schema -----------------------------------
+
+
+async def test_journal_side_and_status_list_their_allowed_values(call):
+    mcp = FastMCP("portfolio")
+    tools.register(mcp)
+    async with Client(mcp) as client:
+        schemas = {
+            tool.name: tool.input_schema["properties"]
+            for tool in await client.list_tools()
+        }
+    side = schemas["portfolio_journal_add_trade"]["side"]
+    assert side["type"] == "string"
+    assert side["enum"] == ["long", "short"]
+    assert side["description"]
+    status = schemas["portfolio_journal_list_trades"]["status"]
+    assert status["anyOf"] == [
+        {"type": "string", "enum": ["open", "closed"]},
+        {"type": "null"},
+    ]
+    assert status["default"] is None
+    assert status["description"]
+
+
+async def test_journal_side_still_accepts_any_letter_case(call):
+    """The enum guides the client. The server decides, as it did before."""
+    trade = {"symbol": "AAPL", "entry_price": 1, "shares": 1}
+    for side in ("LONG", "Short", "long"):
+        added = await call("journal_add_trade", side=side, **trade)
+        assert (added["status"], added["side"]) == ("success", side.lower())
+    assert await call("journal_add_trade", side="buy", **trade) == {
+        "status": "error",
+        "error": "side must be long or short",
+    }
+    assert (await call("journal_list_trades", status="open"))["count"] == 3
+    assert (await call("journal_list_trades", status="closed"))["count"] == 0

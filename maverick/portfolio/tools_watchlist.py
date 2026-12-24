@@ -139,10 +139,11 @@ async def portfolio_watchlist_remove(watchlist_id: int, symbol: str) -> dict[str
 async def portfolio_watchlist_brief(watchlist_id: int) -> dict[str, Any]:
     """Show the symbols on one watchlist with their current prices and notes.
 
-    Use this to see what is on a list; portfolio_watchlist_list returns only names and
-    IDs. It gives a price, not an analysis. For the day's change and volume use
-    market_data_get_quote. To rank several symbols use portfolio_compare_tickers. For
-    shares the user owns use portfolio_get_my_portfolio.
+    Use this to see what is on a list; portfolio_watchlist_list returns each list's
+    ID, name, and description, but not its symbols. It gives a price, not an analysis.
+    For the day's change and volume use market_data_get_quote. To rank several symbols
+    use portfolio_compare_tickers. For shares the user owns use
+    portfolio_get_my_portfolio.
 
     Returns `count` and `items`, in the order they were added, each with `symbol`,
     `current_price`, `notes`, and `days_on_watchlist` (full days since it was added).
