@@ -4,7 +4,6 @@ import json
 from datetime import date
 from typing import Any
 
-import pandas as pd
 from fastmcp import FastMCP
 
 from maverick.market_data import tools_company
@@ -44,7 +43,16 @@ def _parse_date(value: str | None) -> date | None:
     return date.fromisoformat(value) if value is not None else None
 
 
-def _price_history_payload(ticker: str, frame: pd.DataFrame) -> dict[str, Any]:
+async def _read_price_history(
+    service: MarketDataService, ticker: str, start: date | None, end: date | None
+) -> dict[str, Any]:
+    """One ticker's bars. None at all is an error unless no session is complete."""
+    frame = await service.get_price_history(ticker, start, end)
+    if frame.empty and await service.has_completed_session(ticker, start, end):
+        raise ValueError(
+            f"No price history for {ticker} between these dates. The ticker may be "
+            "wrong or delisted, or it was not listed yet."
+        )
     raw_json = frame.to_json(orient="split", date_format="iso")
     payload: dict[str, Any] = json.loads(raw_json) if raw_json else {}
     payload["ticker"] = ticker
@@ -73,9 +81,11 @@ async def get_price_history(
     today. A ticker loaded here also joins the "local" universe of
     screening_run_screens, and no tool takes it out.
 
-    An unknown ticker, or a range without trading days, returns success with
-    `record_count` 0. Crypto, currency pairs, and exchanges other than the US,
-    London, Tokyo, Toronto, Australia, Hong Kong, and Xetra return an error.
+    A ticker without any bars in the range, because it is unknown, delisted, or
+    not listed yet, returns an error. A range without a finished trading day
+    returns success with `record_count` 0. Crypto, currency pairs, and exchanges
+    other than the US, London, Tokyo, Toronto, Australia, Hong Kong, and Xetra
+    return an error.
 
     Args:
         ticker: Stock, ETF, or US index symbol, for example AAPL, BRK.B, VOD.L,
@@ -89,8 +99,7 @@ async def get_price_history(
         service = _require_service()
         start = _parse_date(start_date)
         end = _parse_date(end_date)
-        frame = await service.get_price_history(ticker, start, end)
-        return _price_history_payload(ticker, frame)
+        return await _read_price_history(service, ticker, start, end)
     except Exception as exc:
         return {"status": "error", "error": str(exc)}
 
@@ -106,7 +115,7 @@ async def get_price_history_batch(
     market_data_get_price_history returns (`columns`, `index`, `data`,
     `record_count`), or that ticker's own error. One bad ticker does not stop
     the others. `success_count` and `error_count` add them up. An unknown ticker
-    counts as a success with `record_count` 0.
+    counts as an error.
 
     Use this to compare tickers, or to load many of them into the "local"
     universe of screening_run_screens. For one ticker use
@@ -147,8 +156,7 @@ async def get_price_history_batch(
     results: dict[str, Any] = {}
     for ticker in tickers:
         try:
-            frame = await service.get_price_history(ticker, start, end)
-            results[ticker] = _price_history_payload(ticker, frame)
+            results[ticker] = await _read_price_history(service, ticker, start, end)
         except Exception as exc:
             results[ticker] = {"status": "error", "error": str(exc)}
 
@@ -214,8 +222,8 @@ async def get_stock_fundamentals(ticker: str) -> dict[str, Any]:
     market_data_get_quote.
 
     Fetched from Yahoo on every call, with no cache. Null means Yahoo has no
-    value. ETFs and indexes have few of these fields. An unknown ticker returns
-    success with every figure null, so check `company.name`.
+    value. ETFs and indexes have few of these fields. A ticker that Yahoo has
+    nothing for, for example an unknown one, returns an error.
 
     Args:
         ticker: Stock symbol, for example AAPL, BRK.B, or VOD.L.
@@ -224,6 +232,12 @@ async def get_stock_fundamentals(ticker: str) -> dict[str, Any]:
         service = _require_service()
         fundamentals = await service.get_fundamentals(ticker)
         payload = fundamentals.model_dump()
+        groups = [group for name, group in payload.items() if name != "symbol"]
+        if all(value is None for group in groups for value in group.values()):
+            raise ValueError(
+                f"No fundamentals for {ticker}; it may be delisted or not a valid "
+                "ticker."
+            )
         payload["status"] = "success"
         return payload
     except Exception as exc:

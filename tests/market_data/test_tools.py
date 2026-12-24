@@ -126,6 +126,11 @@ class StubService:
             raise self.raise_on_price_history
         return self.price_history_result
 
+    async def has_completed_session(
+        self, symbol: str, start: date | None, end: date | None
+    ) -> bool:
+        return True
+
     async def get_quote(self, symbol: str) -> Quote:
         self.quote_calls.append(symbol)
         if self.raise_on_quote is not None:

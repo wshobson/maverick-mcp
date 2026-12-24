@@ -437,6 +437,15 @@ async def market_checks(c: Checks, client: Any, state: Path) -> None:
     )
     await c.call(
         client,
+        "history-unknown-ticker",
+        "market_data_get_price_history",
+        {"ticker": "EMPTY", "start_date": "2026-09-01", "end_date": "2026-09-30"},
+        status="error",
+        expected="No bars for a month of sessions is an error",
+        check=lambda p: "No price history for EMPTY" in p["error"],
+    )
+    await c.call(
+        client,
         "history-tokyo",
         "market_data_get_price_history",
         {"ticker": "7203.T", "start_date": "2026-09-01", "end_date": "2026-09-30"},
@@ -519,6 +528,14 @@ async def market_checks(c: Checks, client: Any, state: Path) -> None:
         "market_data_get_stock_fundamentals",
         {"ticker": "BAD"},
         status="error",
+    )
+    await c.call(
+        client,
+        "fundamentals-unknown-ticker",
+        "market_data_get_stock_fundamentals",
+        {"ticker": "EMPTY"},
+        status="error",
+        check=lambda p: "No fundamentals for EMPTY" in p["error"],
     )
     await c.call(
         client,

@@ -274,6 +274,33 @@ class MarketDataService(OptionsMixin):
                 session, symbol, refresh.generation, frame, refreshed_at
             )
 
+    async def _history_range(
+        self, symbol: str, start: date | None, end: date | None, now: datetime
+    ) -> tuple[Any, date, date, date]:
+        """`symbol`'s calendar, today at its exchange, and the range to read."""
+        calendar = (
+            self._calendar
+            if self._calendar is not None
+            else await asyncio.to_thread(default_calendar, symbol)
+        )
+        today = now.astimezone(getattr(calendar, "tz", _MARKET_TIMEZONE)).date()
+        end = end or today
+        start = start or end - timedelta(days=_DEFAULT_HISTORY_LOOKBACK_DAYS)
+        return calendar, today, start, end
+
+    async def has_completed_session(
+        self, symbol: str, start: date | None, end: date | None
+    ) -> bool:
+        """Whether the range that `get_price_history` reads for these arguments
+        has a trading day before today, so that a listed symbol has bars in it."""
+        calendar, today, start, end = await self._history_range(
+            symbol.upper(), start, end, self._clock().astimezone(UTC)
+        )
+        end = min(end, today - timedelta(days=1))
+        return start <= end and bool(
+            await asyncio.to_thread(self._trading_days, start, end, calendar)
+        )
+
     async def get_price_history(
         self,
         symbol: str,
@@ -295,15 +322,8 @@ class MarketDataService(OptionsMixin):
         """
         symbol = symbol.upper()
         now = self._clock().astimezone(UTC)
-        calendar = (
-            self._calendar
-            if self._calendar is not None
-            else await asyncio.to_thread(default_calendar, symbol)
-        )
-        today = now.astimezone(getattr(calendar, "tz", _MARKET_TIMEZONE)).date()
-        resolved_end = end or today
-        resolved_start = start or (
-            resolved_end - timedelta(days=_DEFAULT_HISTORY_LOOKBACK_DAYS)
+        calendar, today, resolved_start, resolved_end = await self._history_range(
+            symbol, start, end, now
         )
         requested = (
             await asyncio.to_thread(
