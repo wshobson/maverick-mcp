@@ -9,7 +9,7 @@ surface.
 ## Overview
 
 The deep research feature runs web-search-backed financial research using a
-sequential LangGraph workflow: plan the query, search the web (Exa, or a
+sequential LangGraph workflow: plan the query, search the web (Exa, You.com, or a
 self-hosted SearXNG instance), validate and score sources, synthesize
 findings with a configured LLM, and return a structured report with
 citations. It is designed for local educational analysis and should always
@@ -27,7 +27,7 @@ tools -- see [Installation](#installation) below.
 - Comprehensive research over companies, sectors, market topics, and news.
 - Persona-aware framing for conservative, moderate, aggressive, and
   day-trader analysis modes.
-- Exa- or SearXNG-backed web search with financial-domain scoring
+- Exa, You.com, or SearXNG web search with financial-domain scoring
   (credibility, relevance, authoritativeness) and circuit-breaker protection
   via `maverick.platform.http`.
 - Depth-scaled timeouts (`basic`/`standard`/`comprehensive`/`exhaustive`),
@@ -53,7 +53,7 @@ tools -- see [Installation](#installation) below.
   step, not exposed as its own call.
 - **Tavily search** does not port. `TavilySearchProvider` was never
   instantiated in the legacy code (`tavily` was never even a declared
-  dependency) -- the search providers are Exa (the default) and SearXNG.
+  dependency) -- the search providers are Exa (the default), SearXNG, and You.com.
 - **The parallel multi-agent orchestrator** (concurrent subagent execution,
   cross-agent result reconciliation) does not port. The sequential graph is
   what a single-model, single-request MCP tool call needs. The subagent
@@ -91,7 +91,7 @@ accessed without it installed.
 ## Configuration
 
 Research needs two independent things configured: a search backend (Exa by
-default, or a self-hosted SearXNG instance) and a BYOK LLM. Both are checked at call time; a tool call fails fast with a
+default, a self-hosted SearXNG instance, or You.com) and a BYOK LLM. Both are checked at call time; a tool call fails fast with a
 clear error naming exactly what to set if either is missing.
 
 ### Search backend
@@ -122,8 +122,37 @@ search:
 
 A 403 from the instance is reported by the research tools with that
 instruction. SearXNG returns result snippets rather than page text, so
-`raw_content` equals `content` for its results. The selected backend is the one "is research configured" gate for
-search: `EXA_API_KEY` for Exa, `SEARXNG_BASE_URL` for SearXNG.
+`raw_content` equals `content` for its results.
+
+To use You.com instead, select the backend. It works with no key and no
+account, up to 100 queries a day:
+
+```bash
+RESEARCH_SEARCH_BACKEND=youcom
+# Optional: higher limits through the keyed Web Search API
+# YDC_API_KEY=your_you_com_api_key
+```
+
+Without `YDC_API_KEY`, searches call the `you-search` tool on You.com's
+[free MCP server](https://you.com/docs/agents/mcp-server.md),
+`https://api.you.com/mcp/free`. You.com limits it to 100 queries a day, and one
+research call uses several: from 1 at `basic` depth to 5 at `exhaustive`, plus 5
+more when the specialized analysis step runs. When You.com refuses a search
+because of the limit and nothing else was found, the tool returns an error that
+says so and lists the options: wait, set `YDC_API_KEY`, or switch to Exa.
+
+With `YDC_API_KEY`, searches go to `POST https://ydc-index.io/v1/search` with an
+`X-API-Key` header. Keys are at [you.com/platform](https://you.com/platform).
+
+Your search queries go to You.com only when you select this backend; it is never
+a fallback for a missing Exa key. Requests without a key carry the query, the
+result count, and the search window, with no user, project, or install
+identifier, and MaverickMCP does not log the query. Results carry the page
+description plus snippets as `content` (`raw_content` equals `content`).
+
+The selected backend is the one "is research configured" gate for search:
+`EXA_API_KEY` for Exa, `SEARXNG_BASE_URL` for SearXNG, and nothing for
+You.com.
 
 ### Search window
 
@@ -138,6 +167,8 @@ including one set through `RESEARCH_DEFAULT_TIMEFRAME`, returns an error.
 - **SearXNG** maps the window to its own ranges (`1m` becomes `month`) and falls
   back to `RESEARCH_DEFAULT_TIMEFRAME` when none is passed. It has no range for
   `3m`, so that search is not filtered.
+- **You.com** maps the window to its own `freshness` values, with the same
+  fallback and the same gap for `3m`.
 
 ### BYOK LLM
 
@@ -266,13 +297,14 @@ If searches produce no usable sources or every source fails validation, the
 server returns `success: false`, `status: error`, and
 `error_type: insufficient_evidence`, with request diagnostics. Final synthesis
 does not run. This error describes absent evidence, not a negative finding about
-the requested company or sector. An injected report may still have an empty
+the requested company or sector. If a search provider's usage limit is the
+cause, the message names the limit instead. An injected report may still have an empty
 citation list; citations alone are not the graph's source-validation check.
 
 ## Workflow
 
-1. Validate configuration (the selected search backend's `EXA_API_KEY` or
-   `SEARXNG_BASE_URL`, then the BYOK LLM); fail fast with a typed error
+1. Validate configuration (required search settings for Exa or SearXNG,
+   optional key for You.com, then the BYOK LLM); fail fast with a typed error
    naming what's missing.
 2. Resolve persona, research depth, and timeframe (fixed overrides for the
    company/sentiment tools; caller-supplied for comprehensive research).

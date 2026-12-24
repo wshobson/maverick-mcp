@@ -162,7 +162,7 @@ class TestSearchDedupAndFailure:
         urls = {s["url"] for s in result["sources"]}
         assert urls == {"https://dup.com", "https://unique.com"}
 
-    def test_provider_failure_degrades_cleanly_not_hangs(self) -> None:
+    def test_provider_failure_degrades_cleanly_not_hangs(self, caplog) -> None:
         """'error propagation (provider failure -> clean error, not hang)':
         a failing search client must not raise out of the subagent -- it
         degrades to an empty-sources result, same as legacy's `_safe_search`
@@ -172,9 +172,11 @@ class TestSearchDedupAndFailure:
 
         result = asyncio.run(
             subagents.run_fundamental_research(
-                analyzer, [failing_client], "moderate", "AAPL"
+                analyzer, [failing_client], "moderate", "private topic"
             )
         )
+        assert "simulated provider failure" in caplog.text
+        assert "private topic" not in caplog.text
         assert result["sources"] == []
         assert result["sentiment"] == {"direction": "neutral", "confidence": 0.5}
         assert result["credibility_score"] == 0.5

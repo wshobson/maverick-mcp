@@ -180,7 +180,7 @@ async def _safe_search(
             query, num_results=num_results, timeout_budget=timeout_budget
         )
     except Exception as e:
-        logger.warning(f"Specialized search failed for '{query}': {e}")
+        logger.warning(f"Specialized search failed: {e}")
         return []
 
 

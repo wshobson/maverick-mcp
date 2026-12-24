@@ -80,7 +80,7 @@ enter only through `platform/`.
   rule-based strategy templates plus 8 ML strategy classes, optimization,
   walk-forward analysis, and Monte Carlo simulation.
 - `research/` (`[research]` extra): a sequential LangGraph workflow --
-  plan, search via Exa or SearXNG (`RESEARCH_SEARCH_BACKEND`),
+  plan, search via Exa, SearXNG, or You.com (`RESEARCH_SEARCH_BACKEND`),
   validate/score sources, synthesize with a BYOK LLM.
 
 Extras degrade gracefully: with `[backtesting]`/`[research]` not installed,

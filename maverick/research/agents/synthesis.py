@@ -53,20 +53,25 @@ than invent a blending formula the legacy code never had.
 
 from __future__ import annotations
 
+import logging
 from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlparse
 
 from maverick.research.agents.constants import PERSONA_RESEARCH_FOCUS
 from maverick.research.types import (
+    InsufficientEvidenceError,
     InvestmentImplications,
     OverallSentiment,
     Persona,
     ResearchDepth,
     ResearchFindings,
     ResearchReport,
+    SearchLimitError,
     SourceCitation,
 )
+
+logger = logging.getLogger(__name__)
 
 _CREDIBILITY_THRESHOLD = 0.6
 
@@ -89,6 +94,29 @@ def generate_search_queries(
 
     all_queries = base_queries + persona_queries + source_queries
     return all_queries[:max_searches]
+
+
+def merge_search_results(
+    outcomes: list[list[dict[str, Any]] | BaseException],
+) -> list[dict[str, Any]]:
+    """Join the results of searches gathered with `return_exceptions=True`.
+
+    When nothing was found and a provider hit its usage limit, raises
+    `InsufficientEvidenceError` with the provider's message, which tells the user
+    what to do next.
+    """
+    results: list[dict[str, Any]] = []
+    limit: SearchLimitError | None = None
+    for outcome in outcomes:
+        if isinstance(outcome, BaseException):
+            logger.warning(f"Search task failed: {outcome}")
+            if isinstance(outcome, SearchLimitError):
+                limit = outcome
+        else:
+            results.extend(outcome)
+    if limit is not None and not results:
+        raise InsufficientEvidenceError(str(limit))
+    return results
 
 
 def calculate_source_credibility(content: dict[str, Any]) -> float:
