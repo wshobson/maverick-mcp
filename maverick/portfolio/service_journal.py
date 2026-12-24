@@ -32,11 +32,14 @@ losing trades, which JSON cannot carry, so here it is None.
 """
 
 import asyncio
+from collections.abc import Generator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from decimal import ROUND_HALF_UP, Decimal
+from typing import Any
 
 from sqlalchemy import Engine
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import Session, sessionmaker
 
 from maverick.platform.db import ensure_schema, read_only_session_scope, session_scope
 from maverick.platform.telemetry import get_logger
@@ -46,6 +49,7 @@ from maverick.portfolio.types import (
     JournalEntryPayload,
     JournalTradeReview,
     StrategyPerformancePayload,
+    clean_symbol,
 )
 
 logger = get_logger(__name__)
@@ -78,6 +82,77 @@ def _resolve_date(value: str | None) -> datetime:
     return parsed.astimezone(UTC)
 
 
+def _normalize_side(value: str) -> str:
+    side = value.lower()
+    if side not in {"long", "short"}:
+        raise ValueError("side must be long or short")
+    return side
+
+
+def _profit(
+    side: str, entry_price: Decimal, exit_price: Decimal, shares: Decimal
+) -> Decimal:
+    per_share = exit_price - entry_price if side == "long" else entry_price - exit_price
+    return _quantize(per_share * shares)
+
+
+def _recompute_strategy(session: Session, strategy_tag: str) -> None:
+    """Save the tag's statistics from its closed trades, or delete them when
+    none are left. The caller holds `journal.lock_journal`."""
+    closed = journal.read_closed_trades(session)
+    tagged = [e for e in closed if strategy_tag in (e.tags or [])]
+    if not tagged:
+        journal.delete_strategy_performance(session, strategy_tag)
+        return
+
+    wins = [e for e in tagged if _to_decimal(e.pnl) > 0]
+    losses = [e for e in tagged if _to_decimal(e.pnl) < 0]
+    win_count = len(wins)
+    loss_count = len(losses)
+    total_trades = win_count + loss_count
+
+    total_pnl_dec = sum((_to_decimal(e.pnl) for e in tagged), Decimal("0"))
+    total_win_pnl_dec = sum((_to_decimal(e.pnl) for e in wins), Decimal("0"))
+    total_loss_pnl_dec = sum((_to_decimal(e.pnl) for e in losses), Decimal("0"))
+
+    avg_win_dec = (
+        _quantize(total_win_pnl_dec / win_count) if win_count > 0 else Decimal("0.00")
+    )
+    avg_loss_dec = (
+        _quantize(abs(total_loss_pnl_dec) / loss_count)
+        if loss_count > 0
+        else Decimal("0.00")
+    )
+
+    if total_trades > 0:
+        win_rate = Decimal(win_count) / Decimal(total_trades)
+        loss_rate = Decimal(loss_count) / Decimal(total_trades)
+        expectancy_dec = _quantize(
+            (win_rate * avg_win_dec) - (loss_rate * avg_loss_dec)
+        )
+    else:
+        expectancy_dec = Decimal("0.00")
+
+    profit_factor = (
+        float(_quantize(total_win_pnl_dec / abs(total_loss_pnl_dec)))
+        if loss_count > 0
+        else None
+    )
+
+    journal.upsert_strategy_performance(
+        session,
+        strategy_tag,
+        period="all_time",
+        win_count=win_count,
+        loss_count=loss_count,
+        total_pnl=float(_quantize(total_pnl_dec)),
+        avg_win=float(avg_win_dec),
+        avg_loss=float(avg_loss_dec),
+        expectancy=float(expectancy_dec),
+        profit_factor=profit_factor,
+    )
+
+
 class JournalService:
     """Domain service: trade CRUD plus strategy-performance analytics. Owns
     the `journal_entries`/`strategy_performance` schema, created lazily on
@@ -107,6 +182,13 @@ class JournalService:
 
     # -- writes -------------------------------------------------------------
 
+    @contextmanager
+    def _write_scope(self) -> Generator[Session, None, None]:
+        """A transaction that no other change to trades or statistics overlaps."""
+        with session_scope(self._session_factory, sqlite_immediate=True) as session:
+            journal.lock_journal(session)
+            yield session
+
     async def add_trade(
         self,
         symbol: str,
@@ -118,9 +200,7 @@ class JournalService:
         tags: list[str] | None = None,
         notes: str | None = None,
     ) -> JournalEntryPayload:
-        normalized_side = side.lower()
-        if normalized_side not in {"long", "short"}:
-            raise ValueError("side must be long or short")
+        normalized_side = _normalize_side(side)
         _validate_positive(entry_price, "entry_price")
         _validate_positive(shares, "shares")
         resolved_date = _resolve_date(entry_date)
@@ -154,7 +234,7 @@ class JournalService:
         await self._ensure_schema()
 
         def _write() -> tuple[JournalEntryPayload, list[str]]:
-            with session_scope(self._session_factory) as session:
+            with self._write_scope() as session:
                 entry = journal.read_trade(session, entry_id)
                 if entry is None:
                     raise ValueError(f"JournalEntry {entry_id} not found")
@@ -163,13 +243,12 @@ class JournalService:
                 if resolved_exit_date < _resolve_date(entry.entry_date):
                     raise ValueError("exit_date must not precede entry_date")
 
-                entry_price_dec = _to_decimal(entry.entry_price)
-                shares_dec = _to_decimal(entry.shares)
-                if entry.side == "long":
-                    pnl_dec = (exit_price - entry_price_dec) * shares_dec
-                else:
-                    pnl_dec = (entry_price_dec - exit_price) * shares_dec
-                pnl_dec = _quantize(pnl_dec)
+                pnl_dec = _profit(
+                    entry.side,
+                    _to_decimal(entry.entry_price),
+                    exit_price,
+                    _to_decimal(entry.shares),
+                )
 
                 # Matches legacy: notes only change when the caller actually
                 # supplies new ones; otherwise the existing value survives.
@@ -190,9 +269,13 @@ class JournalService:
 
         updated, tags = await asyncio.to_thread(_write)
 
+        def _recompute(tag: str) -> None:
+            with self._write_scope() as session:
+                _recompute_strategy(session, tag)
+
         for tag in tags:
             try:
-                await self._recompute_strategy(tag)
+                await asyncio.to_thread(_recompute, tag)
             except Exception:
                 logger.warning(
                     "journal: failed to recompute strategy %s", tag, exc_info=True
@@ -200,68 +283,97 @@ class JournalService:
 
         return updated
 
-    # -- strategy-performance recompute --------------------------------
+    async def update_trade(
+        self,
+        entry_id: int,
+        *,
+        symbol: str | None = None,
+        side: str | None = None,
+        entry_price: Decimal | None = None,
+        shares: Decimal | None = None,
+        entry_date: str | None = None,
+        exit_price: Decimal | None = None,
+        exit_date: str | None = None,
+        rationale: str | None = None,
+        tags: list[str] | None = None,
+        notes: str | None = None,
+    ) -> JournalEntryPayload:
+        """Correct a trade. None leaves a field as it is; an empty text or
+        list clears it. A closed trade's profit and the statistics of its old
+        and new tags change in the same transaction."""
+        changes: dict[str, Any] = {}
+        if symbol is not None:
+            changes["symbol"] = clean_symbol(symbol)
+        if side is not None:
+            changes["side"] = _normalize_side(side)
+        for name, number in (
+            ("entry_price", entry_price),
+            ("shares", shares),
+            ("exit_price", exit_price),
+        ):
+            if number is not None:
+                _validate_positive(number, name)
+                changes[name] = number
+        for name, moment in (("entry_date", entry_date), ("exit_date", exit_date)):
+            if moment is not None:
+                changes[name] = _resolve_date(moment)
+        for name, words in (("rationale", rationale), ("notes", notes)):
+            if words is not None:
+                changes[name] = words or None
+        if tags is not None:
+            changes["tags"] = list(tags)
+        if not changes:
+            raise ValueError("There is nothing to change: give at least one field")
+        await self._ensure_schema()
 
-    async def _recompute_strategy(
-        self, strategy_tag: str
-    ) -> StrategyPerformancePayload:
-        def _write() -> StrategyPerformancePayload:
-            with session_scope(self._session_factory) as session:
-                closed = journal.read_closed_trades(session)
-                tagged = [e for e in closed if strategy_tag in (e.tags or [])]
+        def _write() -> JournalEntryPayload:
+            with self._write_scope() as session:
+                entry = journal.read_trade(session, entry_id)
+                if entry is None:
+                    raise ValueError(f"JournalEntry {entry_id} not found")
+                if entry.status != "closed":
+                    if changes.keys() & {"exit_price", "exit_date"}:
+                        raise ValueError(
+                            f"JournalEntry {entry_id} is still open, so it has no exit "
+                            "to correct: close it with portfolio_journal_close_trade"
+                        )
+                    return journal.update_trade(session, entry_id, changes)
 
-                wins = [e for e in tagged if _to_decimal(e.pnl) > 0]
-                losses = [e for e in tagged if _to_decimal(e.pnl) < 0]
-                win_count = len(wins)
-                loss_count = len(losses)
-                total_trades = win_count + loss_count
-
-                total_pnl_dec = sum((_to_decimal(e.pnl) for e in tagged), Decimal("0"))
-                total_win_pnl_dec = sum(
-                    (_to_decimal(e.pnl) for e in wins), Decimal("0")
-                )
-                total_loss_pnl_dec = sum(
-                    (_to_decimal(e.pnl) for e in losses), Decimal("0")
-                )
-
-                avg_win_dec = (
-                    _quantize(total_win_pnl_dec / win_count)
-                    if win_count > 0
-                    else Decimal("0.00")
-                )
-                avg_loss_dec = (
-                    _quantize(abs(total_loss_pnl_dec) / loss_count)
-                    if loss_count > 0
-                    else Decimal("0.00")
-                )
-
-                if total_trades > 0:
-                    win_rate = Decimal(win_count) / Decimal(total_trades)
-                    loss_rate = Decimal(loss_count) / Decimal(total_trades)
-                    expectancy_dec = _quantize(
-                        (win_rate * avg_win_dec) - (loss_rate * avg_loss_dec)
+                if changes.keys() & {"entry_date", "exit_date"}:
+                    entered = changes.get("entry_date", _resolve_date(entry.entry_date))
+                    exited = changes.get("exit_date", _resolve_date(entry.exit_date))
+                    if exited < entered:
+                        raise ValueError("exit_date must not precede entry_date")
+                values = dict(changes)
+                if changes.keys() & {"side", "entry_price", "exit_price", "shares"}:
+                    values["pnl"] = _profit(
+                        changes.get("side", entry.side),
+                        changes.get("entry_price", _to_decimal(entry.entry_price)),
+                        changes.get("exit_price", _to_decimal(entry.exit_price)),
+                        changes.get("shares", _to_decimal(entry.shares)),
                     )
-                else:
-                    expectancy_dec = Decimal("0.00")
+                updated = journal.update_trade(session, entry_id, values)
+                for tag in {*entry.tags, *updated.tags}:
+                    _recompute_strategy(session, tag)
+                return updated
 
-                profit_factor = (
-                    float(_quantize(total_win_pnl_dec / abs(total_loss_pnl_dec)))
-                    if loss_count > 0
-                    else None
-                )
+        return await asyncio.to_thread(_write)
 
-                return journal.upsert_strategy_performance(
-                    session,
-                    strategy_tag,
-                    period="all_time",
-                    win_count=win_count,
-                    loss_count=loss_count,
-                    total_pnl=float(_quantize(total_pnl_dec)),
-                    avg_win=float(avg_win_dec),
-                    avg_loss=float(avg_loss_dec),
-                    expectancy=float(expectancy_dec),
-                    profit_factor=profit_factor,
-                )
+    async def delete_trade(self, entry_id: int) -> JournalEntryPayload:
+        """Delete a trade and return it, updating its tags' statistics in the
+        same transaction."""
+        await self._ensure_schema()
+
+        def _write() -> JournalEntryPayload:
+            with self._write_scope() as session:
+                entry = journal.read_trade(session, entry_id)
+                if entry is None:
+                    raise ValueError(f"JournalEntry {entry_id} not found")
+                journal.delete_trade(session, entry_id)
+                if entry.status == "closed":
+                    for tag in set(entry.tags):
+                        _recompute_strategy(session, tag)
+                return entry
 
         return await asyncio.to_thread(_write)
 

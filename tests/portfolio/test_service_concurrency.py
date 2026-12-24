@@ -15,7 +15,7 @@ from sqlalchemy import select
 from maverick.platform.config import DatabaseSettings
 from maverick.platform.db import create_engine_from_settings
 from maverick.portfolio import service as service_module
-from maverick.portfolio import service_import
+from maverick.portfolio import service_import, service_watchlist, watchlist
 from maverick.portfolio.data import PF_PORTFOLIOS
 from maverick.portfolio.service import PortfolioService
 from tests.portfolio import csv_samples
@@ -337,3 +337,31 @@ async def test_concurrent_processes_preserve_every_acknowledged_share(services):
     [final] = await first._read_positions("u", "p")
     assert final.shares == Decimal("13")
     assert final.total_cost == Decimal("1300")
+
+
+async def test_a_symbol_added_during_a_delete_never_reaches_the_next_watchlist(
+    services, monkeypatch
+):
+    """SQLite gives the deleted list's ID to the next one, so an entry saved
+    after the delete would belong to that list."""
+    first, second = services
+    old = await first.create_watchlist("Old")
+    await second.list_watchlists()  # create its schema state before the race
+    checked = threading.Event()
+    exists = watchlist.watchlist_exists
+
+    def slow_exists(*args, **kwargs):
+        found = exists(*args, **kwargs)
+        checked.set()
+        time.sleep(0.2)
+        return found
+
+    monkeypatch.setattr(service_watchlist.watchlist, "watchlist_exists", slow_exists)
+    adding = asyncio.create_task(first.add_watchlist_item(old.id, "AAPL"))
+    assert await asyncio.to_thread(checked.wait, 5)
+    await second.delete_watchlist(old.id)
+    await adding
+    monkeypatch.undo()
+
+    new = await first.create_watchlist("New")
+    assert (await first.watchlist_brief(new.id)).count == 0

@@ -357,3 +357,129 @@ async def test_journal_side_still_accepts_any_letter_case(call):
     }
     assert (await call("journal_list_trades", status="open"))["count"] == 3
     assert (await call("journal_list_trades", status="closed"))["count"] == 0
+
+
+# -- deleting a watchlist, correcting and deleting a trade ----------------
+
+
+async def test_watchlist_delete_removes_the_list_and_its_entries(call):
+    tech = await call("watchlist_create", name="Tech")
+    other = await call("watchlist_create", name="Other")
+    for watchlist, symbol in ((tech, "AAPL"), (tech, "MSFT"), (tech, "AAPL")):
+        await call("watchlist_add", watchlist_id=watchlist["id"], symbol=symbol)
+    await call("watchlist_add", watchlist_id=other["id"], symbol="XOM")
+
+    assert await call("watchlist_delete", watchlist_id=tech["id"]) == {
+        "status": "success",
+        "watchlist_id": tech["id"],
+        "name": "Tech",
+        "symbols_removed": 3,
+    }
+
+    listed = await call("watchlist_list")
+    assert [item["name"] for item in listed["watchlists"]] == ["Other"]
+    assert (await call("watchlist_brief", watchlist_id=other["id"]))["count"] == 1
+    not_found = {"status": "error", "error": f"Watchlist {tech['id']} not found"}
+    assert await call("watchlist_delete", watchlist_id=tech["id"]) == not_found
+    assert await call("watchlist_brief", watchlist_id=tech["id"]) == not_found
+
+
+async def test_a_new_watchlist_does_not_inherit_a_deleted_one(call):
+    """SQLite gives the ID of a deleted last row to the next one."""
+    old = await call("watchlist_create", name="Tech")
+    await call("watchlist_add", watchlist_id=old["id"], symbol="AAPL")
+    await call("watchlist_delete", watchlist_id=old["id"])
+
+    new = await call("watchlist_create", name="Tech")
+
+    assert new["id"] == old["id"]
+    assert (await call("watchlist_brief", watchlist_id=new["id"]))["count"] == 0
+
+
+async def test_journal_update_corrects_a_closed_trade_and_its_statistics(call):
+    await _closed_trade(call, "gap", 110)
+    trade_id = (await call("journal_list_trades"))["trades"][0]["id"]
+
+    updated = await call(
+        "journal_update_trade",
+        entry_id=trade_id,
+        side="SHORT",
+        exit_price=104,
+        tags=["fade"],
+    )
+
+    assert (updated["status"], updated["trade_status"]) == ("success", "closed")
+    assert (updated["side"], updated["pnl"], updated["tags"]) == (
+        "short",
+        -4,
+        ["fade"],
+    )
+    assert not (await call("get_strategy_performance", strategy_tag="gap"))["found"]
+    fade = await call("get_strategy_performance", strategy_tag="fade")
+    assert (fade["loss_count"], fade["total_pnl"]) == (1, -4)
+
+
+async def test_journal_update_errors_change_nothing(call):
+    trade = await call(
+        "journal_add_trade", symbol="AAPL", side="long", entry_price=100, shares=1
+    )
+    before = await call("journal_review", entry_id=trade["id"])
+    for arguments, message in (
+        ({}, "nothing to change"),
+        ({"exit_price": 110}, "portfolio_journal_close_trade"),
+        ({"side": "buy"}, "side must be long or short"),
+        ({"entry_date": "soon"}, "entry_date must be an ISO 8601 date"),
+        ({"exit_date": "soon"}, "exit_date must be an ISO 8601 date"),
+        ({"shares": 0}, "shares must be finite and greater than zero"),
+    ):
+        result = await call("journal_update_trade", entry_id=trade["id"], **arguments)
+        assert result["status"] == "error"
+        assert message in result["error"]
+    assert await call("journal_review", entry_id=trade["id"]) == before
+
+
+async def test_journal_delete_returns_the_trade_it_deleted(call):
+    await _closed_trade(call, "gap", 110)
+    [listed] = (await call("journal_list_trades"))["trades"]
+
+    deleted = await call("journal_delete_trade", entry_id=listed["id"])
+
+    assert deleted == {**listed, "status": "success", "trade_status": "closed"}
+    assert not (await call("journal_review", entry_id=listed["id"]))["found"]
+    assert not (await call("get_strategy_performance", strategy_tag="gap"))["found"]
+    assert (await call("get_strategy_performance", compare=True))["count"] == 0
+    assert await call("journal_delete_trade", entry_id=listed["id"]) == {
+        "status": "error",
+        "error": f"JournalEntry {listed['id']} not found",
+    }
+
+
+# -- a wrong portfolio name is easy to spot -------------------------------
+
+
+async def test_an_empty_portfolio_lists_the_names_that_have_positions(call):
+    for name, user in (("Roth IRA", "default"), ("Main", "default"), ("X", "sam")):
+        await call(
+            "add_position",
+            ticker="AAPL",
+            shares=1,
+            purchase_price=100,
+            portfolio_name=name,
+            user_id=user,
+        )
+    await call(
+        "add_position",
+        ticker="AAPL",
+        shares=1,
+        purchase_price=100,
+        portfolio_name="Sold",
+    )
+    await call("clear_portfolio", confirm=True, portfolio_name="Sold")
+
+    empty = await call("get_my_portfolio", portfolio_name="roth ira")
+    assert (empty["status"], empty["positions"]) == ("success", [])
+    assert empty["saved_portfolios"] == ["Main", "Roth IRA"]
+    unknown_user = await call("get_my_portfolio", user_id="nobody")
+    assert unknown_user["saved_portfolios"] == []
+    held = await call("get_my_portfolio", portfolio_name="Main")
+    assert "saved_portfolios" not in held

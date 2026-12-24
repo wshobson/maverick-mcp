@@ -53,6 +53,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from maverick.portfolio.types import (
+    WatchlistDeleteResult,
     WatchlistItemPayload,
     WatchlistPayload,
     clean_symbol,
@@ -207,6 +208,29 @@ def remove_item(session: Session, watchlist_id: int, symbol: str) -> bool:
     if result.rowcount == 0:
         clean_symbol(symbol)  # raises when it is blank
     return result.rowcount > 0
+
+
+def delete_watchlist(
+    session: Session, watchlist_id: int
+) -> WatchlistDeleteResult | None:
+    """Delete a watchlist and its items. Returns None for an unknown ID."""
+    name = session.execute(
+        select(WATCHLISTS.c.name).where(WATCHLISTS.c.id == watchlist_id)
+    ).scalar_one_or_none()
+    if name is None:
+        return None
+    items = cast(
+        CursorResult,
+        session.execute(
+            delete(WATCHLIST_ITEMS).where(
+                WATCHLIST_ITEMS.c.watchlist_id == watchlist_id
+            )
+        ),
+    )
+    session.execute(delete(WATCHLISTS).where(WATCHLISTS.c.id == watchlist_id))
+    return WatchlistDeleteResult(
+        watchlist_id=watchlist_id, name=name, symbols_removed=items.rowcount
+    )
 
 
 def _row_to_item(row) -> WatchlistItemPayload:  # noqa: ANN001

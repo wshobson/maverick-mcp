@@ -22,7 +22,7 @@ This is educational tooling only. It is not investment, tax, or trading advice.
 
 `maverick/portfolio/tools.py` (positions), `tools_import.py` (CSV import),
 `tools_risk.py` (risk, sizing, and comparison), `tools_watchlist.py`
-(watchlists), and `tools_journal.py` (trade journal) hold 22 `portfolio_*`
+(watchlists), and `tools_journal.py` (trade journal) hold 25 `portfolio_*`
 tools total, including:
 
 - `portfolio_add_position`
@@ -223,6 +223,11 @@ processes using the same database therefore preserve acknowledged changes.
 The sector lookup happens before the transaction, so a network request does
 not hold a database lock. Failed transactions roll back.
 
+When a portfolio name has no positions, `portfolio_get_my_portfolio` also returns
+`saved_portfolios`, the names of that user's portfolios that do have positions.
+Names match exactly, so this shows a wrong one. Empty portfolios are left out,
+because an older version saved a row for any name it was asked to clear.
+
 Reading or clearing a missing portfolio does not create a portfolio row. A cancelled call
 can still commit if its database worker has already started. Read the current
 holdings before retrying a cancelled mutation because its outcome may be
@@ -234,8 +239,9 @@ Journal sides accept `long` or `short`, without regard to letter case. Entry
 prices, exit prices, and share quantities must be finite and greater than zero.
 Invalid service calls raise `ValueError`; MCP tools return an error without
 changing the trade. A closed trade cannot be closed again. In the add, close,
-and review tool results, `status` is the call's result (`success` or `error`)
-and `trade_status` is the trade's own `open` or `closed` state.
+update, delete, and review tool results, `status` is the call's result
+(`success` or `error`) and `trade_status` is the trade's own `open` or `closed`
+state.
 
 A journal symbol is trimmed and stored in upper case, and a blank one is
 rejected. The same rule applies to watchlist symbols. Neither is changed in any
@@ -259,6 +265,28 @@ that column, so it stores 0 there, and infinity in rows from older versions.
 Every read returns null when `loss_count` is 0, so no migration is needed.
 `portfolio_get_strategy_performance` with `compare` ranks by expectancy, so a
 null does not affect the order.
+
+## Correcting and deleting trades
+
+`portfolio_journal_update_trade` changes only the fields it is given, with the
+same checks as adding and closing. An empty text clears the rationale or notes,
+and an empty list clears the tags. It cannot close or reopen a trade: an exit
+price or date for an open trade returns an error.
+
+`portfolio_journal_delete_trade` deletes one trade and returns it.
+
+`strategy_performance` stores a summary for each tag. Updating or deleting a
+closed trade recalculates its profit, and the summary of every tag it had or
+now has, in one transaction. If any part fails, nothing changes. A tag with no
+closed trades left has no row and reads as not found. Closing a trade saves the
+trade first and the summaries after it, as before.
+
+Changes to closed trades and summaries run one at a time: SQLite reserves the
+writer before the first read, and PostgreSQL locks `journal_entries` against
+other writers until the transaction ends. Reads are not blocked.
+
+SQLite can give a new trade or watchlist the ID of a deleted one. PostgreSQL
+does not reuse IDs.
 
 
 ## ATR position sizing and correlation
@@ -301,6 +329,10 @@ An empty database returns an empty list.
 `portfolio_watchlist_brief` returns success with no items for an existing empty
 watchlist. An unknown ID returns an error before fetching quotes, so a client
 can distinguish a missing list from an empty one.
+
+`portfolio_watchlist_delete` deletes a list and its items in one transaction and
+returns the name and the number of items removed. A symbol added twice counts
+twice. An unknown ID returns an error.
 
 A watchlist name must not be blank. Symbols follow the same rule as journal
 symbols: trimmed, stored in upper case, and rejected when blank.

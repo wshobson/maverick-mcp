@@ -42,8 +42,10 @@ from sqlalchemy import (
     String,
     Table,
     Text,
+    delete,
     insert,
     select,
+    text,
     update,
 )
 from sqlalchemy.orm import Session
@@ -137,6 +139,17 @@ def _row_to_entry(row: Any) -> JournalEntryPayload:
     )
 
 
+def lock_journal(session: Session) -> None:
+    """Let one transaction at a time change trades and their statistics, until
+    it commits or rolls back. Statistics are computed from every closed trade,
+    so a second writer must not read before the first has committed.
+
+    SQLite relies on session_scope(sqlite_immediate=True) for the same.
+    """
+    if session.get_bind().dialect.name == "postgresql":
+        session.execute(text("LOCK TABLE journal_entries IN SHARE ROW EXCLUSIVE MODE"))
+
+
 def insert_trade(
     session: Session,
     *,
@@ -208,6 +221,31 @@ def update_trade_close(
         select(JOURNAL_ENTRIES).where(JOURNAL_ENTRIES.c.id == entry_id)
     ).one()
     return _row_to_entry(row)
+
+
+def update_trade(
+    session: Session, entry_id: int, changes: dict[str, Any]
+) -> JournalEntryPayload:
+    """Overwrite the given columns. The caller (`service_journal.py`) has
+    already validated them and the entry -- this only writes."""
+    session.execute(
+        update(JOURNAL_ENTRIES)
+        .where(JOURNAL_ENTRIES.c.id == entry_id)
+        .values(
+            {
+                name: float(value) if isinstance(value, Decimal) else value
+                for name, value in changes.items()
+            }
+        )
+    )
+    row = session.execute(
+        select(JOURNAL_ENTRIES).where(JOURNAL_ENTRIES.c.id == entry_id)
+    ).one()
+    return _row_to_entry(row)
+
+
+def delete_trade(session: Session, entry_id: int) -> None:
+    session.execute(delete(JOURNAL_ENTRIES).where(JOURNAL_ENTRIES.c.id == entry_id))
 
 
 def read_trades(
@@ -305,6 +343,14 @@ def upsert_strategy_performance(
         )
     ).one()
     return _row_to_performance(row)
+
+
+def delete_strategy_performance(session: Session, strategy_tag: str) -> None:
+    session.execute(
+        delete(STRATEGY_PERFORMANCE).where(
+            STRATEGY_PERFORMANCE.c.strategy_tag == strategy_tag
+        )
+    )
 
 
 def read_strategy_performance(

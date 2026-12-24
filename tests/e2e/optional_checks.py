@@ -146,7 +146,7 @@ async def backtesting(transport, output, rows):
             (output / f"{transport}-tools.json").write_text(
                 json.dumps(names, indent=2) + "\n"
             )
-            assert len(names) == 61
+            assert len(names) == 64
             calls = [
                 (
                     "list_strategies",

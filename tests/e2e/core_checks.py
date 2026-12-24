@@ -919,6 +919,17 @@ async def portfolio_checks(c: Checks, client: Any, server: Any) -> None:
     )
     await c.call(
         client,
+        "portfolio-wrong-name",
+        "portfolio_get_my_portfolio",
+        {"portfolio_name": "my portfolio"},
+        expected="An empty result names the portfolios that have positions",
+        check=lambda p: (
+            p["positions"] == []
+            and {"Imported", "My Portfolio"} <= set(p["saved_portfolios"])
+        ),
+    )
+    await c.call(
+        client,
         "import-unusable",
         "portfolio_import_positions",
         {"csv_text": "Symbol,Shares,Share Price\nVTI,1,285.10\n"},
@@ -1399,7 +1410,121 @@ async def watchlist_journal_checks(c: Checks, client: Any) -> dict[str, Any]:
         status="error",
         expected="Exit before entry is rejected",
     )
+    await edit_delete_checks(c, client)
     return {"watchlist_id": watch_id, "journal_id": ids[2]}
+
+
+async def edit_delete_checks(c: Checks, client: Any) -> None:
+    """Correct and delete a trade and delete a watchlist, on throwaway rows."""
+    unwanted = await c.call(
+        client, "watchlist-unwanted", "portfolio_watchlist_create", {"name": "Unwanted"}
+    )
+    for symbol in ("AAPL", "MSFT"):
+        await c.call(
+            client,
+            f"watchlist-unwanted-add-{symbol}",
+            "portfolio_watchlist_add",
+            {"watchlist_id": unwanted["id"], "symbol": symbol},
+        )
+    await c.call(
+        client,
+        "watchlist-delete",
+        "portfolio_watchlist_delete",
+        {"watchlist_id": unwanted["id"]},
+        check=lambda p: p["name"] == "Unwanted" and p["symbols_removed"] == 2,
+    )
+    await c.call(
+        client,
+        "watchlist-delete-again",
+        "portfolio_watchlist_delete",
+        {"watchlist_id": unwanted["id"]},
+        status="error",
+    )
+    await c.call(
+        client,
+        "watchlist-delete-kept-the-other",
+        "portfolio_watchlist_list",
+        check=lambda p: [w["name"] for w in p["watchlists"]] == ["E2E"],
+    )
+
+    trade = await c.call(
+        client,
+        "journal-mistaken-add",
+        "portfolio_journal_add_trade",
+        {
+            "symbol": "AAPL",
+            "side": "long",
+            "entry_price": 100,
+            "shares": 2,
+            "tags": ["e2e", "e2e-wrong"],
+            "entry_date": "2026-01-02",
+        },
+    )
+    entry = {"entry_id": trade["id"]}
+    await c.call(
+        client,
+        "journal-update-open-exit",
+        "portfolio_journal_update_trade",
+        {**entry, "exit_price": 110},
+        status="error",
+        expected="An open trade gets its exit from the close tool",
+    )
+    await c.call(
+        client,
+        "journal-mistaken-close",
+        "portfolio_journal_close_trade",
+        {**entry, "exit_price": 110},
+        check=lambda p: p["pnl"] == 20,
+    )
+    await c.call(
+        client,
+        "journal-update-nothing",
+        "portfolio_journal_update_trade",
+        entry,
+        status="error",
+    )
+    await c.call(
+        client,
+        "journal-update",
+        "portfolio_journal_update_trade",
+        {**entry, "exit_price": 95.5, "tags": ["e2e", "e2e-right"]},
+        expected="Realized P&L recalculated to -9",
+        check=lambda p: p["pnl"] == -9 and p["trade_status"] == "closed",
+    )
+    for tag, found in (("e2e-wrong", False), ("e2e-right", True)):
+        await c.call(
+            client,
+            f"strategy-after-update-{tag}",
+            "portfolio_get_strategy_performance",
+            {"strategy_tag": tag},
+            check=lambda p, found=found: p["found"] is found,
+        )
+    await c.call(
+        client,
+        "journal-delete",
+        "portfolio_journal_delete_trade",
+        entry,
+        check=lambda p: p["id"] == trade["id"] and p["pnl"] == -9,
+    )
+    await c.call(
+        client,
+        "journal-delete-again",
+        "portfolio_journal_delete_trade",
+        entry,
+        status="error",
+    )
+    await c.call(
+        client,
+        "strategy-after-delete",
+        "portfolio_get_strategy_performance",
+        {"compare": True},
+        expected="Only the four original trades are left in the statistics",
+        check=lambda p: (
+            [s["strategy_tag"] for s in p["strategies"]] == ["e2e"]
+            and (p["strategies"][0]["win_count"], p["strategies"][0]["loss_count"])
+            == (3, 1)
+        ),
+    )
 
 
 async def run(transport: str, evidence_root: Path) -> bool:
@@ -1422,9 +1547,9 @@ async def run(transport: str, evidence_root: Path) -> bool:
             }
             c.verify(
                 "core-tool-count",
-                "46 core tools registered",
+                "49 core tools registered",
                 len(expected_tools),
-                len(expected_tools) == 46,
+                len(expected_tools) == 49,
             )
             await market_checks(c, client, state)
             await company_checks(c, client, state)

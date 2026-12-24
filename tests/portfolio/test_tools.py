@@ -1246,7 +1246,7 @@ async def test_get_strategy_performance_service_exception_returns_error_payload(
 
 
 # ---------------------------------------------------------------------------
-# register: twenty-two tools + resource, honest annotations
+# register: twenty-five tools + resource, honest annotations
 # ---------------------------------------------------------------------------
 
 
@@ -1266,10 +1266,13 @@ _EXPECTED_TOOL_NAMES = {
     "portfolio_watchlist_create",
     "portfolio_watchlist_add",
     "portfolio_watchlist_remove",
+    "portfolio_watchlist_delete",
     "portfolio_watchlist_brief",
     "portfolio_watchlist_list",
     "portfolio_journal_add_trade",
     "portfolio_journal_close_trade",
+    "portfolio_journal_update_trade",
+    "portfolio_journal_delete_trade",
     "portfolio_journal_list_trades",
     "portfolio_journal_review",
     "portfolio_get_strategy_performance",
@@ -1292,7 +1295,7 @@ _READ_ONLY_NAMES = {
 }
 
 
-async def test_register_attaches_twenty_two_tools(stub_service):
+async def test_register_attaches_twenty_five_tools(stub_service):
     mcp = FastMCP("test")
     tools.register(mcp)
 
@@ -1414,6 +1417,28 @@ async def test_register_marks_journal_close_trade_honestly(stub_service):
     assert tool.annotations.read_only_hint is False
     assert tool.annotations.destructive_hint is False
     assert tool.annotations.idempotent_hint is False
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "portfolio_watchlist_delete",
+        "portfolio_journal_update_trade",
+        "portfolio_journal_delete_trade",
+    ],
+)
+async def test_register_marks_edits_and_deletes_honestly(stub_service, name):
+    mcp = FastMCP("test")
+    tools.register(mcp)
+
+    tool = await mcp.get_tool(name)
+
+    assert tool is not None
+    assert tool.annotations is not None
+    assert tool.annotations.read_only_hint is False
+    assert tool.annotations.destructive_hint is True
+    assert tool.annotations.idempotent_hint is True
+    assert tool.annotations.open_world_hint is False
 
 
 async def test_register_attaches_my_holdings_resource(stub_service):
