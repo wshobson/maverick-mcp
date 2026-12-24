@@ -131,14 +131,17 @@ class OptionsMixin(CompanyDataMixin):
                 raise ValueError(
                     f"expiration must be a YYYY-MM-DD date; got {expiration!r}"
                 ) from None
+        now = self._clock().astimezone(NEW_YORK)
+        today = now.date().isoformat()
         record = await self._company_record(
             "options",
             symbol,
-            lambda yahoo_symbol: self._company.options(yahoo_symbol, expiration),
+            lambda yahoo_symbol: self._company.options(yahoo_symbol, expiration, today),
             what="listed options",
             ttl=self._settings.options_ttl_seconds,
             no_data_hint=lambda _: "Yahoo mostly covers options on US-listed stocks.",
-            expiration=expiration or "nearest",
+            # The default moves at midnight in New York, so the date is in its key.
+            expiration=expiration or f"after {today}",
         )
         raw = record["data"]
         if raw["expiration"] is None:
@@ -150,7 +153,6 @@ class OptionsMixin(CompanyDataMixin):
         underlying = raw["underlying"]
         price = underlying["price"]
         rate, rate_source = await self._risk_free_rate()
-        now = self._clock().astimezone(NEW_YORK)
         expires = date.fromisoformat(raw["expiration"])
         left = datetime.combine(expires, _OPTIONS_CLOSE, NEW_YORK) - now
         expired = expires <= now.date()

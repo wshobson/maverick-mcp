@@ -195,18 +195,19 @@ def _fixture_contract(kind: str, strike: float) -> dict[str, Any]:
     }
 
 
-def fixture_options(symbol: str, expiration: str | None) -> dict[str, Any]:
-    """One expiration 30 days out; none for any symbol but AAPL."""
+def fixture_options(symbol: str, expiration: str | None, today: str) -> dict[str, Any]:
+    """Expirations today and 30 days out; none for any symbol but AAPL."""
     record("options", symbol, expiration=expiration)
     if symbol != "AAPL":
         return {}
-    listed = (date.today() + timedelta(days=30)).isoformat()
-    if expiration not in (None, listed):
-        return {"expirations": [listed], "expiration": None}
+    later = (date.fromisoformat(today) + timedelta(days=30)).isoformat()
+    listed = [today, later]
+    if expiration not in (None, *listed):
+        return {"expirations": listed, "expiration": None}
     strikes = [100.0 + 5 * i for i in range(20)]
     return {
-        "expirations": [listed],
-        "expiration": listed,
+        "expirations": listed,
+        "expiration": expiration or later,
         "underlying": {
             "price": 150.25,
             "dividend_yield_percent": 0.4,

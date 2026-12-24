@@ -87,8 +87,8 @@ class StubCompany(CompanyFetcher):
             raise result
         return result
 
-    async def options(self, symbol, expiration):
-        return await self._reply("options", symbol, expiration)
+    async def options(self, symbol, expiration, today):
+        return await self._reply("options", symbol, expiration, today)
 
     async def earnings(self, symbol):
         return await self._reply("earnings", symbol)
@@ -256,6 +256,39 @@ async def test_options_expiring_today_have_null_greeks(make):
     assert chain.calls[0].implied_volatility_percent == 25
     assert len(chain.notes) == 1
     assert "expires today" in chain.notes[0]
+
+
+@pytest.mark.parametrize(
+    ("utc", "new_york_date"),
+    [
+        (datetime(2026, 12, 25, 4, 59, tzinfo=UTC), "2026-12-24"),
+        (datetime(2026, 12, 25, 5, 0, tzinfo=UTC), "2026-12-25"),
+    ],
+)
+async def test_options_default_uses_the_new_york_date(make, utc, new_york_date):
+    service, company = make(options=_chain(), clock=lambda: utc)
+
+    await service.get_options_chain("AAPL")
+
+    assert company.calls == [("options", "AAPL", None, new_york_date)]
+
+
+async def test_options_default_is_not_reused_after_midnight_in_new_york(make):
+    """However long MD_OPTIONS_TTL_SECONDS is, the next day's default differs."""
+    now = [datetime(2026, 12, 25, 4, 59, tzinfo=UTC)]
+    service, company = make(
+        options=_chain(expiration="2026-12-25"), clock=lambda: now[0]
+    )
+    await service.get_options_chain("AAPL")
+    await service.get_options_chain("AAPL")
+    assert len(company.calls) == 1
+
+    now[0] += timedelta(minutes=1)
+    company.data["options"] = _chain(expiration="2027-01-08")
+    chain = await service.get_options_chain("AAPL")
+
+    assert chain.expiration == "2027-01-08"
+    assert chain.calls[0].delta is not None
 
 
 async def test_options_outside_market_hours_say_so(make):

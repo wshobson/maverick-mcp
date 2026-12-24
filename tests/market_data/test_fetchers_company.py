@@ -16,6 +16,7 @@ import numpy as np
 import pandas as pd
 import pytest
 import yfinance
+from yfinance._http import HTTPError
 from yfinance.data import YfData
 
 from maverick.market_data import fetchers_company
@@ -283,12 +284,36 @@ def company():
     return CompanyFetcher(YFinanceFetcher())
 
 
-async def test_options_returns_the_nearest_expiration_as_plain_data(ticker, company):
-    data = await company.options("AAPL", None)
+@pytest.mark.parametrize(
+    ("listed", "today", "chosen"),
+    [
+        (("2026-12-24", "2027-01-08"), "2026-12-24", "2027-01-08"),
+        (("2026-12-24", "2027-01-08"), "2026-12-23", "2026-12-24"),
+        (("2026-12-24",), "2026-12-24", "2026-12-24"),
+    ],
+)
+async def test_options_default_to_the_nearest_expiration_after_today(
+    ticker, company, listed, today, chosen
+):
+    ticker.options = listed
+
+    data = await company.options("AAPL", None, today)
+
+    assert data["expiration"] == chosen
+
+
+async def test_options_for_today_when_asked_for_by_date(ticker, company):
+    data = await company.options("AAPL", "2026-12-24", "2026-12-24")
+
+    assert data["expiration"] == "2026-12-24"
+
+
+async def test_options_are_plain_data(ticker, company):
+    data = await company.options("AAPL", None, "2026-12-24")
 
     _strict_json(data)
     assert data["expirations"] == ["2026-12-24", "2027-01-08"]
-    assert data["expiration"] == "2026-12-24"
+    assert data["expiration"] == "2027-01-08"
     assert data["underlying"] == {
         "price": 342.43,
         "dividend_yield_percent": 0.33,
@@ -314,7 +339,7 @@ async def test_options_with_an_unlisted_expiration_is_not_a_provider_failure(
     ticker, company
 ):
     """yfinance raises for this, which would retry and count toward the breaker."""
-    data = await company.options("AAPL", "2027-01-09")
+    data = await company.options("AAPL", "2027-01-09", "2026-12-24")
 
     assert data["expiration"] is None
     assert data["expirations"] == ["2026-12-24", "2027-01-08"]
@@ -324,7 +349,7 @@ async def test_options_with_an_unlisted_expiration_is_not_a_provider_failure(
 async def test_options_for_a_symbol_without_any(ticker, company):
     ticker.options = ()
 
-    data = await company.options("VOD.L", None)
+    data = await company.options("VOD.L", None, "2026-12-24")
 
     assert data == {}
 
@@ -543,8 +568,6 @@ class _Response:
 
     def raise_for_status(self):
         if self.status_code >= 400:
-            from yfinance._http import HTTPError
-
             raise HTTPError(f"HTTP Error {self.status_code}: ", 0, self)
 
 
@@ -564,7 +587,7 @@ def yahoo(monkeypatch):
 
 
 _READS = {
-    "options": lambda c: c.options("AAPL", None),
+    "options": lambda c: c.options("AAPL", None, "2026-12-24"),
     "earnings": lambda c: c.earnings("AAPL"),
     "news": lambda c: c.news("AAPL", 5),
     "statement": lambda c: c.statement("AAPL", "income", "annual"),
@@ -578,7 +601,7 @@ _READS = {
 async def test_a_server_error_is_raised_not_returned_as_no_data(yahoo, company, read):
     yahoo.respond = lambda url: _Response(500, "<html>oops</html>")
 
-    with pytest.raises(Exception):  # noqa: B017 - the type is yfinance's choice
+    with pytest.raises((HTTPError, json.JSONDecodeError)):
         await _READS[read](company)
 
 

@@ -133,8 +133,12 @@ _CONTRACT_COLUMNS = {
 }
 
 
-def _fetch_options(symbol: str, expiration: str | None) -> dict[str, Any]:
-    """The chain for one expiration, or for the nearest when it is None.
+def _fetch_options(symbol: str, expiration: str | None, today: str) -> dict[str, Any]:
+    """The chain for `expiration`, or for the nearest one after `today`.
+
+    SPY has an expiration on most trading days, and a contract has no useful
+    Greeks on its last day. Today's is the default only when no later one is
+    listed.
 
     An expiration Yahoo does not list comes back as None, not as yfinance's
     ValueError, so a caller's typo is not retried or counted as an outage.
@@ -144,7 +148,8 @@ def _fetch_options(symbol: str, expiration: str | None) -> dict[str, Any]:
         expirations = list(ticker.options)
         if not expirations:
             return {}
-        chosen = expiration or expirations[0]
+        later = [listed for listed in expirations if listed > today]
+        chosen = expiration or (later or expirations)[0]
         if chosen not in expirations:
             return {"expirations": expirations, "expiration": None}
         chain = ticker.option_chain(chosen)
@@ -392,8 +397,10 @@ class CompanyFetcher:
     def __init__(self, yf: YFinanceFetcher) -> None:
         self._yf = yf
 
-    async def options(self, symbol: str, expiration: str | None) -> dict[str, Any]:
-        return await self._yf.call(_fetch_options, symbol, expiration)
+    async def options(
+        self, symbol: str, expiration: str | None, today: str
+    ) -> dict[str, Any]:
+        return await self._yf.call(_fetch_options, symbol, expiration, today)
 
     async def earnings(self, symbol: str) -> dict[str, Any]:
         return await self._yf.call(_fetch_earnings, symbol)

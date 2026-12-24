@@ -156,9 +156,10 @@ async def company_checks(c: Checks, client: Any, state: Path) -> None:
         "options-chain",
         "market_data_get_options_chain",
         {"ticker": "AAPL", "max_strikes": 4},
-        expected="Calls and puts at the four nearest strikes, with Greeks",
+        expected="Four nearest strikes with Greeks, skipping today's expiration",
         check=lambda p: (
-            [x["strike"] for x in p["calls"]] == [145, 150, 155, 160]
+            p["expiration"] == p["expirations"][1]
+            and [x["strike"] for x in p["calls"]] == [145, 150, 155, 160]
             and len(p["puts"]) == 4
             and all(0 < x["delta"] < 1 for x in p["calls"])
             and all(-1 < x["delta"] < 0 for x in p["puts"])
@@ -183,6 +184,18 @@ async def company_checks(c: Checks, client: Any, state: Path) -> None:
         "No repeat provider options call",
         {"before": before, "after": provider_calls(state, "options", "AAPL")},
         before == provider_calls(state, "options", "AAPL"),
+    )
+    await c.call(
+        client,
+        "options-expiring-today",
+        "market_data_get_options_chain",
+        {"ticker": "AAPL", "expiration": chain["expirations"][0]},
+        expected="Today's expiration on request, with null Greeks and a note",
+        check=lambda p: (
+            p["expiration"] == p["expirations"][0]
+            and all(x["delta"] is None for x in p["calls"] + p["puts"])
+            and "expires today" in p["notes"][0]
+        ),
     )
     await c.call(
         client,

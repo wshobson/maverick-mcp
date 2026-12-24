@@ -61,8 +61,9 @@ async def get_options_chain(
     Args:
         ticker: Stock or ETF symbol, for example AAPL, SPY, or BRK.B.
         expiration: Expiration date as YYYY-MM-DD, taken from the `expirations`
-            list of an earlier call. Default: the nearest one, which may be
-            today.
+            list of an earlier call. Default: the nearest one after today (New
+            York date). Pass today's date for contracts that expire today, which
+            have null Greeks.
         option_type: "both", "calls", or "puts". Default "both".
         max_strikes: Number of strikes to return, 1 to 30. Default 10. With
             "both", each strike can return a call and a put.
