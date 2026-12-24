@@ -366,9 +366,20 @@ async def test_fetch_failure_is_skipped_and_logged_not_fatal(tmp_path, caplog):
     assert any("ERR" in record.message for record in caplog.records)
 
 
-async def test_zero_successful_fetches_preserves_prior_snapshot(tmp_path, caplog):
-    """When every fetch in a sweep fails, `replace_screen_snapshot` must be
-    skipped entirely, not called with an empty row list.
+@pytest.mark.parametrize(
+    "market_data",
+    [
+        StubMarketData(frames={}, errors=set(_UNIVERSE)),
+        StubMarketData(frames={symbol: pd.DataFrame() for symbol in _UNIVERSE}),
+    ],
+    ids=["every fetch raises", "every frame is empty"],
+)
+async def test_zero_successful_fetches_preserves_prior_snapshot(
+    tmp_path, caplog, market_data
+):
+    """When every fetch in a sweep fails or returns no bars,
+    `replace_screen_snapshot` must be skipped entirely, not called with an
+    empty row list.
 
     Skipping matters specifically when a good snapshot is already persisted
     for *today's* date: `replace_screen_snapshot` deletes-then-inserts by
@@ -395,10 +406,9 @@ async def test_zero_successful_fetches_preserves_prior_snapshot(tmp_path, caplog
     with session_scope(sessionmaker(bind=engine)) as session:
         replace_screen_snapshot(session, "bullish", date.today().isoformat(), good_rows)
 
-    always_failing_market_data = StubMarketData(frames={}, errors=set(_UNIVERSE))
     service = ScreeningService(
         engine,
-        always_failing_market_data,  # ty: ignore[invalid-argument-type]  # duck-typed stub
+        market_data,
         universe_fn=lambda: list(_UNIVERSE),
     )
 
@@ -939,6 +949,18 @@ async def test_a_run_with_no_match_hides_older_results_and_is_recorded(tmp_path)
     assert last_run == LastRun(
         date_analyzed=date.today().isoformat(), symbols_qualified=0
     )
+
+
+async def test_a_symbol_without_bars_counts_as_failed(tmp_path):
+    frames = {"BULL": _bullish_frame(), "EMPTY": pd.DataFrame()}
+    service = _service(
+        tmp_path, market_data=StubMarketData(frames), universe=list(frames)
+    )
+
+    run = await service.run_screen("bullish", "local")
+
+    assert (run.symbols_screened, run.symbols_failed) == (2, 1)
+    assert [r.symbol for r in await service.get_bullish()] == ["BULL"]
 
 
 async def test_a_run_that_loads_no_prices_is_not_recorded(tmp_path):

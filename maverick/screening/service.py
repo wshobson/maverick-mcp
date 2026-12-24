@@ -294,9 +294,10 @@ class ScreeningService:
         """Fetch each symbol's price history exactly once.
 
         Returns the frames keyed by symbol (only symbols whose fetch
-        succeeded) and the count of symbols whose fetch failed. Symbols in
-        `auto_loaded` are fetched as automatic loads, so storing them does
-        not add them to the user's own symbols.
+        returned bars) and the count of the other symbols: a fetch that
+        raised, or an empty frame. Symbols in `auto_loaded` are fetched as
+        automatic loads, so storing them does not add them to the user's own
+        symbols.
         """
         semaphore = asyncio.Semaphore(_HISTORY_CONCURRENCY)
         today = date.today()
@@ -321,7 +322,11 @@ class ScreeningService:
             return symbol, frame
 
         fetched = await asyncio.gather(*(_fetch(symbol) for symbol in symbols))
-        frames = {symbol: frame for symbol, frame in fetched if frame is not None}
+        frames = {
+            symbol: frame
+            for symbol, frame in fetched
+            if frame is not None and not frame.empty
+        }
         failed = len(symbols) - len(frames)
         return frames, failed
 
@@ -376,7 +381,7 @@ class ScreeningService:
         """Replace `screen`'s snapshot unless the sweep fetched zero symbols.
 
         `replace_screen_snapshot` is destructive (delete-then-insert against
-        `date_analyzed`), so a run where every fetch failed must not touch
+        `date_analyzed`), so a run that loaded no bars at all must not touch
         the table: writing zero rows for today would wipe out a prior good
         snapshot already dated today, leaving the screen with no data at
         all. Skipping preserves whatever snapshot was already persisted.
