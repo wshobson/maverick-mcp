@@ -153,7 +153,8 @@ make dev
   configured path and preserve a backup before changing an existing database.
   Do not delete a database to troubleshoot missing holdings.
 - Empty screening results: the `screening_get_*` tools read stored results.
-  Call `screening_run_screens` first. See
+  `message` in the reply says whether the screen never ran or ran on a given
+  day without a match. If it never ran, call `screening_run_screens` first. See
   [The Screening Universe](#the-screening-universe).
 - Redis unavailable: leave Redis variables unset; the app falls back to
   in-memory/SQLite caching.

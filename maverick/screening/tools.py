@@ -37,12 +37,7 @@ _NO_SYMBOLS_ERROR = (
     "Yahoo's stock screener returned no symbols and none are loaded locally, "
     "so there is nothing to screen. Try again later, or " + _ADD_SYMBOLS_HINT
 )
-# A run in which no symbol qualifies stores no rows either, so the message
-# covers both cases.
-_NO_SNAPSHOT_MESSAGE = (
-    "No screening results are stored. Run screening_run_screens to compute "
-    "them. If you already ran it, no symbol qualified."
-)
+_SCREENS: tuple[ScreenName, ...] = ("bullish", "bearish", "supply_demand")
 
 _service: ScreeningService | None = None
 
@@ -64,17 +59,39 @@ def _require_service() -> ScreeningService:
     return _service
 
 
+async def _why_empty(service: ScreeningService, screens: list[ScreenName]) -> str:
+    """Say which of `screens` never ran and which ran without a match.
+
+    Empty text when each one has stored results, so only a filter left none.
+    """
+    parts: list[str] = []
+    never_ran = False
+    for screen in screens:
+        last_run = await service.get_last_run(screen)
+        if last_run is None:
+            never_ran = True
+            parts.append(f"No run of the {screen} screen is recorded.")
+        elif last_run.symbols_qualified == 0:
+            parts.append(
+                f"The {screen} screen ran on {last_run.date_analyzed} and no "
+                "symbol qualified."
+            )
+    if never_ran:
+        parts.append("Call screening_run_screens to calculate results.")
+    return " ".join(parts)
+
+
 async def _results_payload(
     service: ScreeningService, results: list[ScreeningResult], screen: ScreenName
 ) -> dict[str, Any]:
-    """The result list, plus what to do when nothing is stored for `screen`."""
+    """The result list, plus a `message` when the newest run has none at all."""
     payload: dict[str, Any] = {
         "status": "success",
         "results": [result.model_dump() for result in results],
         "count": len(results),
     }
-    if not results and not await service.has_snapshot(screen):
-        payload["message"] = _NO_SNAPSHOT_MESSAGE
+    if not results and (message := await _why_empty(service, [screen])):
+        payload["message"] = message
     return payload
 
 
@@ -83,10 +100,10 @@ async def screening_get_bullish(
 ) -> dict[str, Any]:
     """List the stocks that passed the bullish trend screen, highest score first.
 
-    Reads what screening_run_screens saved earlier, without calculating or using
-    the network. Call that first if `message` says nothing is stored, or when
-    `date_analyzed`, the day of the run, is too old. If the newest run found no
-    match, any results from an earlier day come back.
+    Reads what the newest screening_run_screens saved, without calculating or
+    using the network. Call that first when `date_analyzed`, the day of the run,
+    is too old. If the list is empty because the screen never ran or because no
+    stock qualified, `message` says which.
 
     `combined_score` runs from 50 to 120. A stock gets 25 points each for a
     close above its 50, 150, and 200-day average, 25 when the 50-day average is
@@ -122,10 +139,10 @@ async def screening_get_bearish(
 ) -> dict[str, Any]:
     """List the stocks that passed the bearish weakness screen, weakest first.
 
-    Reads what screening_run_screens saved earlier, without calculating or using
-    the network. Call that first if `message` says nothing is stored, or when
-    `date_analyzed`, the day of the run, is too old. If the newest run found no
-    match, any results from an earlier day come back.
+    Reads what the newest screening_run_screens saved, without calculating or
+    using the network. Call that first when `date_analyzed`, the day of the run,
+    is too old. If the list is empty because the screen never ran or because no
+    stock qualified, `message` says which.
 
     `combined_score` runs from 40 to 100, and higher means weaker. A stock gets
     20 points each for a close below its 50-day average, a close below its
@@ -168,10 +185,10 @@ async def screening_get_supply_demand(
     looser rules, where a stock can miss some and still pass, use
     screening_get_bullish.
 
-    Reads results that screening_run_screens saved earlier, without calculating
-    or using the network. Call that first if `message` says nothing is stored,
-    or when `date_analyzed`, the day of the run, is too old. If the newest run
-    found no match, any results from an earlier day come back.
+    Reads what the newest screening_run_screens saved, without calculating or
+    using the network. Call that first when `date_analyzed`, the day of the run,
+    is too old. If the list is empty because the screen never ran or because no
+    stock qualified, `message` says which.
 
     `combined_score` is 50, plus 25 for volume over 1.2 times its 30-day
     average, plus 25 for a close within 25% of its 252-day high. Results are
@@ -209,21 +226,19 @@ async def screening_get_all() -> dict[str, Any]:
     top of one list use that screen's own tool, which takes a limit.
 
     Reads results that screening_run_screens saved earlier, without calculating
-    or using the network. Each list is the newest saved result of its own
-    screen, so the three can be from different days. Check `date_analyzed` on
-    the results; the one at the top level is always null. If nothing is stored,
-    the lists are empty and `message` says to call screening_run_screens.
+    or using the network. Each list is from the newest run of its own screen, so
+    the three can be from different days. Check `date_analyzed` on the results;
+    the one at the top level is always null. When a list is empty, `message`
+    says whether that screen never ran, or ran on a given day without a match.
     """
     try:
         service = _require_service()
         all_results = await service.get_all()
         payload = all_results.model_dump()
         payload["status"] = "success"
-        # No filter applies here, so three empty lists mean nothing is stored.
-        if not (
-            all_results.bullish or all_results.bearish or all_results.supply_demand
-        ):
-            payload["message"] = _NO_SNAPSHOT_MESSAGE
+        empty = [screen for screen in _SCREENS if not payload[screen]]
+        if message := await _why_empty(service, empty):
+            payload["message"] = message
         return payload
     except Exception as exc:
         return {"status": "error", "error": str(exc)}
@@ -249,8 +264,9 @@ async def screening_get_by_criteria(
 
     Reads results that screening_run_screens saved earlier, without calculating
     or using the network. Prices and volumes are the newest that run had, and
-    `date_analyzed` is the day it ran. An empty list with a `message` means
-    nothing is stored, and one without it means no stock met your filters.
+    `date_analyzed` is the day it ran. If the list is empty, `message` says
+    whether the screen never ran or found no stock at all. Without a `message`,
+    no stock met your filters.
 
     Args:
         min_momentum_score: Lowest `momentum_score` to include, 0 to 100. For

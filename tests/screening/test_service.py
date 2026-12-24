@@ -29,6 +29,7 @@ from maverick.screening.config import ScreeningSettings
 from maverick.screening.data import METADATA, replace_screen_snapshot
 from maverick.screening.service import ScreeningService
 from maverick.screening.types import (
+    LastRun,
     ScreeningCriteria,
     ScreeningResult,
     ScreenUniverse,
@@ -194,13 +195,8 @@ def _service(
     )
 
 
-def _seeded_service(tmp_path, n_bullish_rows: int, settings=None) -> ScreeningService:
-    """A service backed by `n_bullish_rows` directly-persisted bullish rows
-    (bypassing compute entirely), for testing query-side limit/clamp
-    behavior in isolation from the rubric pipeline."""
-    engine = _engine(tmp_path)
-    ensure_schema(engine, METADATA)
-    rows = [
+def _bullish_rows(n: int) -> list[ScreeningResult]:
+    return [
         ScreeningResult(
             symbol=f"SYM{i}",
             screen="bullish",
@@ -212,10 +208,24 @@ def _seeded_service(tmp_path, n_bullish_rows: int, settings=None) -> ScreeningSe
             flags={"close_above_sma50": True},
             reason="seeded",
         )
-        for i in range(n_bullish_rows)
+        for i in range(n)
     ]
-    with session_scope(sessionmaker(bind=engine)) as session:
-        replace_screen_snapshot(session, "bullish", date.today().isoformat(), rows)
+
+
+def _seeded_service(tmp_path, n_bullish_rows: int, settings=None) -> ScreeningService:
+    """A service backed by `n_bullish_rows` directly-persisted bullish rows
+    (bypassing compute entirely), for testing query-side limit/clamp
+    behavior in isolation from the rubric pipeline."""
+    engine = _engine(tmp_path)
+    ensure_schema(engine, METADATA)
+    if n_bullish_rows:
+        with session_scope(sessionmaker(bind=engine)) as session:
+            replace_screen_snapshot(
+                session,
+                "bullish",
+                date.today().isoformat(),
+                _bullish_rows(n_bullish_rows),
+            )
     return ScreeningService(
         engine,
         StubMarketData(frames={}),  # ty: ignore[invalid-argument-type]  # duck-typed stub
@@ -811,18 +821,34 @@ async def test_large_caps_a_screen_loaded_never_become_the_local_universe(tmp_pa
 
 
 # ---------------------------------------------------------------------------
-# has_snapshot
+# get_last_run: tell "never run" from "ran, and nothing qualified"
 # ---------------------------------------------------------------------------
 
 
-async def test_has_snapshot_is_false_until_a_run_stores_rows(tmp_path):
-    service = _service(tmp_path)
+async def test_a_run_with_no_match_hides_older_results_and_is_recorded(tmp_path):
+    service = _seeded_service(tmp_path, n_bullish_rows=0)
+    yesterday = (date.today() - timedelta(days=1)).isoformat()
+    with session_scope(service._session_factory) as session:
+        replace_screen_snapshot(session, "bullish", yesterday, _bullish_rows(1))
 
-    assert not await service.has_snapshot()
-    assert not await service.has_snapshot("bullish")
+    assert [r.symbol for r in await service.get_bullish()] == ["SYM0"]
+    assert await service.get_last_run("bearish") is None
 
-    await service.run_screen("bullish")
+    service._market_data = StubMarketData({"SHORT": _short_frame()})  # ty: ignore[invalid-assignment]  # duck-typed stub
+    service._universe_fn = lambda: ["SHORT"]
+    await service.run_screen("bullish", "local")
 
-    assert await service.has_snapshot()
-    assert await service.has_snapshot("bullish")
-    assert not await service.has_snapshot("bearish")
+    assert await service.get_bullish() == []
+    assert (await service.get_all()).bullish == []
+    last_run = await service.get_last_run("bullish")
+    assert last_run == LastRun(
+        date_analyzed=date.today().isoformat(), symbols_qualified=0
+    )
+
+
+async def test_a_run_that_loads_no_prices_is_not_recorded(tmp_path):
+    service = _service(tmp_path, universe=["ERR"])
+
+    await service.run_screen("bullish", "local")
+
+    assert await service.get_last_run("bullish") is None

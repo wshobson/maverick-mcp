@@ -311,6 +311,10 @@ have loaded plus the largest US stocks, so it works on a new database with no
 API key. The first run fetches about 200 price histories and takes about 15
 seconds.
 
+A run in which no symbol qualifies is also a result: the tools then return an
+empty list, not an older one. When a list is empty, `message` says whether the
+screen never ran or ran on a given day without a match.
+
 If you ran it with `universe="local"`, it screens only the symbols you have
 loaded. Fetch price history for your tickers first. A quote request alone does
 not load a ticker for screening.

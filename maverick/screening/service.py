@@ -16,8 +16,8 @@ from maverick.platform.telemetry import get_logger
 from maverick.screening.config import ScreeningSettings, get_screening_settings
 from maverick.screening.data import (
     METADATA,
-    has_snapshot,
     read_by_criteria,
+    read_last_run,
     read_latest_all,
     read_top,
     replace_screen_snapshot,
@@ -25,6 +25,7 @@ from maverick.screening.data import (
 from maverick.screening.screens import score_bearish, score_bullish, score_supply_demand
 from maverick.screening.types import (
     AllScreeningResults,
+    LastRun,
     ScreeningCriteria,
     ScreeningResult,
     ScreenName,
@@ -92,8 +93,8 @@ class ScreeningService:
     the injected `MarketDataService` and scoring it via the pure rubrics in
     `screens.py`).
 
-    Owns the `scr_results` schema, created lazily (on first async call, not
-    in `__init__`) since construction itself should never touch the database.
+    Owns the `scr_results` and `scr_runs` tables, created lazily (on first
+    async call, not in `__init__`) since construction itself should never touch the database.
     """
 
     def __init__(
@@ -203,12 +204,13 @@ class ScreeningService:
 
         return await asyncio.to_thread(_read)
 
-    async def has_snapshot(self, screen: ScreenName | None = None) -> bool:
+    async def get_last_run(self, screen: ScreenName) -> LastRun | None:
+        """The newest run of `screen`, or `None` when none is known."""
         await self._ensure_schema()
 
-        def _read() -> bool:
+        def _read() -> LastRun | None:
             with read_only_session_scope(self._session_factory) as session:
-                return has_snapshot(session, screen)
+                return read_last_run(session, screen)
 
         return await asyncio.to_thread(_read)
 

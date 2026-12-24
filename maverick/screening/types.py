@@ -27,6 +27,13 @@ class AllScreeningResults(BaseModel):
     date_analyzed: str | None = None
 
 
+class LastRun(BaseModel):
+    """The newest run of one screen. A run in which nothing qualified counts."""
+
+    date_analyzed: str
+    symbols_qualified: int
+
+
 class ScreenUniverse(BaseModel):
     """The symbols one run screened, and where they came from.
 

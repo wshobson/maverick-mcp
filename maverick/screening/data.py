@@ -19,10 +19,13 @@ from sqlalchemy import (
     insert,
     select,
 )
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
 from maverick.screening.types import (
     AllScreeningResults,
+    LastRun,
     ScreeningCriteria,
     ScreeningResult,
     ScreenName,
@@ -54,6 +57,15 @@ SCR_RESULTS = Table(
     ),
 )
 
+# The day each screen last ran. A run in which nothing qualified stores no
+# `scr_results` rows, so without this record an older day's rows look current.
+SCR_RUNS = Table(
+    "scr_runs",
+    METADATA,
+    Column("screen", Text, primary_key=True),
+    Column("last_run_date", Date, nullable=False),
+)
+
 _ALL_SCREENS: tuple[ScreenName, ...] = ("bullish", "bearish", "supply_demand")
 
 
@@ -78,19 +90,51 @@ def _row_to_result(row: Row) -> ScreeningResult:
 
 
 def _latest_date_for_screen(session: Session, screen: ScreenName) -> date | None:
-    return session.execute(
+    """The day ``screen`` last ran, whether or not that run stored any rows.
+
+    A database from before ``scr_runs`` existed has no record until the next
+    run, so the newest stored date counts too.
+    """
+    recorded = session.execute(
+        select(SCR_RUNS.c.last_run_date).where(SCR_RUNS.c.screen == screen)
+    ).scalar_one_or_none()
+    stored = session.execute(
         select(func.max(SCR_RESULTS.c.date_analyzed)).where(
             SCR_RESULTS.c.screen == screen
         )
     ).scalar_one_or_none()
+    return max((day for day in (recorded, stored) if day is not None), default=None)
 
 
-def has_snapshot(session: Session, screen: ScreenName | None = None) -> bool:
-    """Whether rows are stored for ``screen``, or for any screen when omitted."""
-    statement = select(SCR_RESULTS.c.id).limit(1)
-    if screen is not None:
-        statement = statement.where(SCR_RESULTS.c.screen == screen)
-    return session.execute(statement).first() is not None
+def read_last_run(session: Session, screen: ScreenName) -> LastRun | None:
+    """The newest run of ``screen``, or ``None`` when none is known."""
+    latest = _latest_date_for_screen(session, screen)
+    if latest is None:
+        return None
+    qualified = session.execute(
+        select(func.count())
+        .select_from(SCR_RESULTS)
+        .where(
+            SCR_RESULTS.c.screen == screen,
+            SCR_RESULTS.c.date_analyzed == latest,
+        )
+    ).scalar_one()
+    return LastRun(date_analyzed=latest.isoformat(), symbols_qualified=qualified)
+
+
+def _record_run(session: Session, screen: ScreenName, run_date: date) -> None:
+    """Set the day ``screen`` last ran. An older day never replaces a newer one."""
+    sqlite = session.get_bind().dialect.name == "sqlite"
+    statement = (sqlite_insert if sqlite else pg_insert)(SCR_RUNS).values(
+        screen=screen, last_run_date=run_date
+    )
+    session.execute(
+        statement.on_conflict_do_update(
+            index_elements=[SCR_RUNS.c.screen],
+            set_={"last_run_date": statement.excluded.last_run_date},
+            where=SCR_RUNS.c.last_run_date < statement.excluded.last_run_date,
+        )
+    )
 
 
 def replace_screen_snapshot(
@@ -105,6 +149,7 @@ def replace_screen_snapshot(
     existing rows for ``screen`` on ``date_analyzed`` are removed first, then
     ``rows`` are inserted fresh. Calling this twice with the same
     screen/date/rows is idempotent -- the stored row count never grows.
+    The run is recorded in the same transaction, also when ``rows`` is empty.
     Returns the number of rows inserted.
 
     The persisted ``date_analyzed`` is always the *run* date (when the
@@ -120,6 +165,7 @@ def replace_screen_snapshot(
             SCR_RESULTS.c.date_analyzed == target_date,
         )
     )
+    _record_run(session, screen, target_date)
 
     if not rows:
         return 0
@@ -151,11 +197,12 @@ def read_top(
     min_combined_score: int | None = None,
     min_momentum_score: float | None = None,
 ) -> list[ScreeningResult]:
-    """Return up to ``limit`` rows from the latest ``date_analyzed`` for ``screen``.
+    """Return up to ``limit`` rows from the latest run of ``screen``.
 
     Ordered by ``combined_score`` descending. ``min_momentum_score`` excludes
     rows with a ``NULL`` momentum_score, since a ``NULL`` can never satisfy a
-    minimum-score filter. Returns an empty list if ``screen`` has no rows.
+    minimum-score filter. Returns an empty list if that run stored no rows, or
+    if ``screen`` never ran.
     """
     latest = _latest_date_for_screen(session, screen)
     if latest is None:
@@ -183,7 +230,7 @@ def read_top(
 def read_latest_all(session: Session) -> AllScreeningResults:
     """Return the latest snapshot for every screen, independently dated.
 
-    Each screen's rows come from its own latest ``date_analyzed`` --
+    Each screen's rows come from its own latest run --
     screens are not required to share a date, so the returned
     ``AllScreeningResults.date_analyzed`` is left unset (a single date
     cannot represent three independently-dated snapshots).
