@@ -1,6 +1,7 @@
 """External market data fetchers. Third layer: imports only the platform."""
 
 import asyncio
+import logging
 import math
 import re
 from collections.abc import Callable
@@ -11,7 +12,12 @@ import pandas as pd
 from maverick.platform.config import HttpSettings
 from maverick.platform.http import get_breaker
 
+logger = logging.getLogger(__name__)
+
 _YFINANCE_RETRIES = 2
+
+# When Finviz blocks a request, finvizfinance retries for about a minute.
+_FINVIZ_TIMEOUT_SECONDS = 15.0
 
 # Yahoo spells class shares with a dash (BRK-B), but people type a dot
 # (BRK.B). Exchange suffixes also use a dot (VOD.L, 7203.T), so the dash
@@ -178,9 +184,20 @@ class MoverFetcher:
         if self._finviz_fn is None:
             return []
         try:
-            return await asyncio.to_thread(self._finviz_fn, kind, limit)
-        except Exception:
+            # A timeout stops the wait, not the thread, which ends on its own.
+            rows = await asyncio.wait_for(
+                asyncio.to_thread(self._finviz_fn, kind, limit),
+                timeout=_FINVIZ_TIMEOUT_SECONDS,
+            )
+        except TimeoutError:
+            logger.warning("finviz %s: no answer in %ss", kind, _FINVIZ_TIMEOUT_SECONDS)
             return []
+        except Exception as exc:
+            logger.warning("finviz %s failed: %s", kind, exc)
+            return []
+        if not rows:
+            logger.warning("finviz %s returned no rows", kind)
+        return rows
 
     async def _from_batch_quote(self, kind: str, limit: int) -> list[dict[str, Any]]:
         if self._batch_quote_fn is None:
@@ -214,7 +231,15 @@ class MoverFetcher:
 _FINVIZ_FILTERS = {
     "gainers": {"Change": "Up 5%", "Average Volume": "Over 1M", "Price": "Over $5"},
     "losers": {"Change": "Down 5%", "Average Volume": "Over 1M", "Price": "Over $5"},
-    "most_active": {"Average Volume": "Over 20M", "Price": "Over $5"},
+    "most_active": {"Average Volume": "Over 2M", "Price": "Over $5"},
+}
+
+# (sort column, ascending). Finviz sorts the whole screen, so the first page
+# already holds the top movers.
+_FINVIZ_ORDER = {
+    "gainers": ("Change", False),
+    "losers": ("Change", True),
+    "most_active": ("Volume", False),
 }
 
 # Small, liquid last-resort universe for the yfinance tier -- yfinance has no
@@ -239,7 +264,8 @@ _YFINANCE_TIER_SYMBOLS = (
 )
 
 
-# finviz heads the column "Change %"; older pages headed it "Change".
+# finvizfinance 1.6 and later name the column "Change"; 1.5 kept the page's own
+# heading, "Change %".
 _FINVIZ_CHANGE_COLUMNS = ("Change %", "Change")
 
 
@@ -268,9 +294,10 @@ def _finviz_tier(kind: str, limit: int) -> list[dict[str, Any]]:
     """
     from finvizfinance.screener.overview import Overview
 
+    order, ascend = _FINVIZ_ORDER[kind]
     screener = Overview()
-    screener.set_filter(filters_dict=_FINVIZ_FILTERS.get(kind, {}))
-    df = screener.screener_view()
+    screener.set_filter(filters_dict=_FINVIZ_FILTERS[kind])
+    df = screener.screener_view(order=order, ascend=ascend, limit=limit, verbose=0)
     if df is None or df.empty:
         return []
 

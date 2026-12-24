@@ -5,7 +5,8 @@ maintainer-filed PR/CLI-push/form, prepared ahead of time so Phase 9 Task 7
 (publish) is "paste and submit," not "write from scratch." Only the Docker
 MCP Catalog draft has been used: it was filed as
 [docker/mcp-registry#4490](https://github.com/docker/mcp-registry/pull/4490)
-on 2026-07-20, which is still open. The others have not been submitted —
+on 2026-07-20. Docker archived that repository in December 2026, so the PR
+cannot be merged. The others have not been submitted —
 see [`docs/runbooks/releasing.md`](../../runbooks/releasing.md) for the full
 publish sequence, its authorization gates, and current status.
 
@@ -16,7 +17,7 @@ Every draft uses the canonical server identity `io.github.wshobson/maverick-mcp`
 
 | File | Registry | Mechanism |
 | --- | --- | --- |
-| `docker-mcp-catalog.md` | Docker MCP Catalog | GitHub PR against `docker/mcp-registry` adding `servers/maverick-mcp/server.yaml` |
+| `docker-mcp-catalog.md` | Docker MCP Catalog | Closed: `docker/mcp-registry` is archived |
 | `smithery.yaml` | Smithery | `smithery` CLI push/deploy of the config at repo root |
 | `glama.md` | Glama | Already indexed from GitHub; claim the listing |
 | `pulsemcp.md` | PulseMCP | Crawled; submissions paused (see file) |

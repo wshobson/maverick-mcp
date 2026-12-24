@@ -35,7 +35,7 @@ Status labels:
 | `product-specs/index.md` | current | product | Product spec index; no specs written yet. |
 | `generated/README.md` | current | docs | Describes `generated/`: hand-written registry drafts and release notes. |
 | `generated/registry/README.md` | current | docs | Index of registry submission drafts (Phase 9 Task 3). |
-| `generated/registry/docker-mcp-catalog.md` | current | docs | Docker MCP Catalog PR draft (server.yaml + PR body). |
+| `generated/registry/docker-mcp-catalog.md` | historical | docs | Docker MCP Catalog PR draft, kept as a record; Docker archived the catalog repository in December 2026. |
 | `generated/registry/glama.md` | current | docs | Glama submission draft. |
 | `generated/registry/pulsemcp.md` | current | docs | PulseMCP submission draft (submission mechanism unconfirmed). |
 | `generated/registry/mcp-so.md` | current | docs | mcp.so submission draft. |
@@ -43,6 +43,8 @@ Status labels:
 | `generated/release-notes/v1.1.0.md` | current | engineering | Release notes for v1.1.0 (used by `gh release create --notes-file`). |
 | `generated/release-notes/v1.2.0.md` | current | engineering | Release notes for v1.2.0 (used by `gh release create --notes-file`). |
 | `generated/release-notes/v1.2.1.md` | current | engineering | Release notes for v1.2.1 (used by `gh release create --notes-file`). |
+| `generated/release-notes/v1.2.2.md` | current | engineering | Release notes for v1.2.2 (used by `gh release create --notes-file`). |
+| `generated/release-notes/v1.2.3.md` | current | engineering | Release notes for v1.2.3 (used by `gh release create --notes-file`). |
 | `QUALITY_SCORE.md` | current | engineering | Per-area quality grades. |
 | `RELIABILITY.md` | current | engineering | Reliability state and gaps. |
 | `SECURITY.md` | current | engineering | Engineering security posture. |

@@ -386,7 +386,7 @@ def _stub_per_symbol_drawdowns(
     async def _fake(symbol, strategy, start, end, *, initial_capital, parameters=None):
         return _canned_backtest_result(symbol, drawdowns[symbol])
 
-    service._run_single_backtest = _fake  # ty: ignore[invalid-assignment]  # instance method patch
+    service._run_single_backtest = _fake
 
 
 async def test_backtest_portfolio_max_drawdown_selects_worst_not_mildest():

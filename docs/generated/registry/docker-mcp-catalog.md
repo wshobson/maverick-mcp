@@ -1,9 +1,4 @@
-<!--
-HOW TO SUBMIT: fork docker/mcp-registry, add servers/maverick-mcp/server.yaml
-(content below) under a new directory, run `task validate -- --name maverick-mcp`
-and `task build -- --tools maverick-mcp` per their CONTRIBUTING.md, then open
-a PR with the title/body below. See https://github.com/docker/mcp-registry/blob/main/CONTRIBUTING.md
--->
+<!-- CLOSED: docker/mcp-registry is archived. Kept as a record; do not submit. -->
 
 # Docker MCP Catalog submission draft
 
@@ -14,20 +9,10 @@ Sourced from `docker/mcp-registry`'s `CONTRIBUTING.md` and `add_mcp_server.md`
 requirements and the `task wizard` flow can change without notice, and
 several fields below are best-effort inferences flagged individually.
 
-**Status (2026-09-26):** filed as
+**Closed (2026-12-21):** filed as
 [docker/mcp-registry#4490](https://github.com/docker/mcp-registry/pull/4490)
-on 2026-07-20; still open, with no activity since. The filed
-`server.yaml` differs from the draft below: it pins commit
-`3ae3b1ac11be37f426da78f720f51302a36d0e8d` (`main` on 2026-07-20, after the
-v1.0.0 tag), omits `source.directory`, titles the server `Maverick`, drops
-the `backtesting` and `research` tags, uses the avatar URL
-`https://avatars.githubusercontent.com/u/553618?v=4`, and adds a `run.command`
-of `uv run python -m maverick.server --transport stdio`. That override is
-required, because the image's default command starts the HTTP transport. When
-the PR is moved to a newer commit, the override must match that commit's
-Dockerfile: up to v1.1.0 the image runs through `uv run`; from #286 on, the
-runtime stage has no `uv`, so the command is
-`python -m maverick.server --transport stdio`. Edit the PR, not this draft.
+on 2026-07-20. Docker archived the repository in December 2026, so the PR
+cannot be edited, reviewed, or merged. The draft below is kept only as a record.
 
 ## PR title
 

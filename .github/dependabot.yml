@@ -4,3 +4,10 @@ updates:
     directory: "/"
     schedule:
       interval: weekly
+    # One weekly PR for minor and patch updates. As separate PRs they hit
+    # Dependabot's limit of five open PRs, and the rest were never proposed.
+    groups:
+      minor-and-patch:
+        update-types:
+          - minor
+          - patch

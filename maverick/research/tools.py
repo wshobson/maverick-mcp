@@ -139,7 +139,7 @@ async def research_analyze_sentiment(
 
     Args:
         topic: Topic for sentiment analysis.
-        timeframe: Time frame for analysis.
+        timeframe: Time frame for analysis (1d, 1w, 1m, 3m).
         persona: Investor persona.
     """
     try:

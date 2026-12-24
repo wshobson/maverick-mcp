@@ -7,118 +7,38 @@
     "url": "https://github.com/wshobson/maverick-mcp",
     "source": "github"
   },
-  "version": "1.2.1",
+  "version": "1.2.3",
   "packages": [
     {
-      "registryType": "pypi",
-      "registryBaseUrl": "https://pypi.org",
-      "identifier": "maverick-mcp-server",
-      "version": "1.2.1",
-      "runtimeHint": "uvx",
+      "registryType": "oci",
+      "identifier": "ghcr.io/wshobson/maverick-mcp:1.2.3",
+      "runtimeHint": "docker",
       "transport": {
         "type": "stdio"
       },
-      "environmentVariables": [
+      "runtimeArguments": [
         {
-          "name": "DATABASE_URL",
-          "description": "Optional database URL. Defaults to SQLite (sqlite:///maverick.db) if not provided. PostgreSQL supported for better performance.",
-          "isRequired": false,
-          "isSecret": false
-        },
-        {
-          "name": "REDIS_HOST",
-          "description": "Optional Redis host for enhanced caching performance. Defaults to in-memory caching if not provided.",
-          "isRequired": false,
-          "isSecret": false
-        },
-        {
-          "name": "REDIS_PORT",
-          "description": "Optional Redis port (default: 6379)",
-          "isRequired": false,
-          "isSecret": false
-        },
-        {
-          "name": "LLM_PROVIDER",
-          "description": "Optional LLM provider for the research extra (e.g. anthropic, openai, openai_compatible). Required only to enable research agent tools; bring your own API key.",
-          "isRequired": false,
-          "isSecret": false
-        },
-        {
-          "name": "LLM_API_KEY",
-          "description": "Optional API key for the configured LLM_PROVIDER. Required only when LLM_PROVIDER is set.",
-          "isRequired": false,
-          "isSecret": true
-        },
-        {
-          "name": "LLM_MODEL",
-          "description": "Optional model name for the configured LLM_PROVIDER. Required only when LLM_PROVIDER is set.",
-          "isRequired": false,
-          "isSecret": false
-        },
-        {
-          "name": "LLM_BASE_URL",
-          "description": "Optional base URL override, required when LLM_PROVIDER=openai_compatible.",
-          "isRequired": false,
-          "isSecret": false
-        },
-        {
-          "name": "LLM_TEMPERATURE",
-          "description": "Optional sampling temperature for the configured LLM_PROVIDER. Defaults to 0.0.",
-          "isRequired": false,
-          "isSecret": false
-        },
-        {
-          "name": "EXA_API_KEY",
-          "description": "Optional API key for Exa web search (research extra). Get at https://exa.ai",
-          "isRequired": false,
-          "isSecret": true
-        },
-        {
-          "name": "RESEARCH_SEARCH_BACKEND",
-          "description": "Optional research search backend: exa (default), searxng, or youcom.",
-          "isRequired": false,
-          "isSecret": false
-        },
-        {
-          "name": "SEARXNG_BASE_URL",
-          "description": "Optional base URL of a self-hosted SearXNG instance with the JSON format enabled; used when RESEARCH_SEARCH_BACKEND=searxng.",
-          "isRequired": false,
-          "isSecret": false
-        },
-        {
-          "name": "YDC_API_KEY",
-          "description": "Optional You.com API key; used when RESEARCH_SEARCH_BACKEND=youcom. Without it, You.com's free keyless tier is used.",
-          "isRequired": false,
-          "isSecret": true
+          "type": "named",
+          "name": "--mount",
+          "value": "type=volume,source=maverick-data,target=/data",
+          "description": "Keeps the database and cache when the container is replaced."
         }
-      ]
-    },
-    {
-      "registryType": "oci",
-      "identifier": "ghcr.io/wshobson/maverick-mcp:1.2.1",
-      "version": "1.2.1",
-      "transport": {
-        "type": "stdio"
-      }
-    }
-  ],
-  "remotes": [
-    {
-      "type": "streamable-http",
-      "url": "http://localhost:8003/mcp",
-      "name": "streamable-http",
-      "description": "Streamable HTTP transport for remote access via mcp-remote bridge",
-      "setup_instructions": [
-        "Clone repository: git clone https://github.com/wshobson/maverick-mcp.git",
-        "Install dependencies: uv sync (or pip install -e .)",
-        "Copy .env.example to .env and configure it",
-        "Start server: make dev (or uv run python -m maverick.server --transport http --port 8003)",
-        "Connect via mcp-remote: npx mcp-remote http://localhost:8003/mcp"
+      ],
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "maverick-mcp"
+        },
+        {
+          "type": "named",
+          "name": "--transport",
+          "value": "stdio"
+        }
       ],
       "environmentVariables": [
         {
           "name": "DATABASE_URL",
-          "description": "Optional database URL. Defaults to SQLite (sqlite:///maverick.db) if not provided. PostgreSQL supported for better performance.",
+          "description": "Optional database URL. Defaults to SQLite at sqlite:////data/maverick.db, inside the maverick-data volume. PostgreSQL is also supported.",
           "isRequired": false,
           "isSecret": false
         },

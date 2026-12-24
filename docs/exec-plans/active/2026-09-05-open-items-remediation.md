@@ -2639,6 +2639,8 @@ Merged this session: #255, #256, #242, #243, #244, #248, #250, #251, #252, #253,
 
 2026-09-26 (status addendum): #235 closed on 2026-09-26, so it is no longer open by design. Task 22 is partly done, as item 13 records: the tag, the GitHub release, and the GHCR image exist, and the PyPI step waits on pypi/support#12150, which has had no action since 2026-09-05. Task 23 has not started (the Docker catalog draft still pins the v1.0.0 commit). #272 and PR #273 were subsequently closed by the verified fix on 2026-10-04. The plan remains active only for the uncompleted distribution work; the new correctness backlog is in `2026-10-04-correctness-and-reliability.md`.
 
+2026-12-21 (status addendum): v1.2.2 is in the MCP Registry through its GHCR image. Skip Task 23's Docker catalog step: Docker archived `docker/mcp-registry`. PyPI and the `.mcpb` bundle still wait on pypi/support#12150; `docs/runbooks/releasing.md` has the current steps.
+
 ## Spec coverage
 
 | Spec section | Tasks |

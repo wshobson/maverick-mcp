@@ -1,7 +1,9 @@
 """Tests for maverick.market_data.fetchers."""
 
 import asyncio
+import logging
 import sys
+import time
 from types import ModuleType
 from typing import cast
 
@@ -222,7 +224,7 @@ def _counting_sync(result):
         calls.append((kind, limit))
         return result
 
-    fn.calls = calls  # ty: ignore[unresolved-attribute]  # function attribute
+    fn.calls = calls  # ty: ignore[missing-attribute]  # function attribute
     return fn
 
 
@@ -233,7 +235,7 @@ def _raising_sync(exc: Exception):
         calls.append((kind, limit))
         raise exc
 
-    fn.calls = calls  # ty: ignore[unresolved-attribute]  # function attribute
+    fn.calls = calls  # ty: ignore[missing-attribute]  # function attribute
     return fn
 
 
@@ -276,6 +278,38 @@ async def test_mover_finviz_empty_falls_through_to_yfinance_tier():
     assert batch.calls == [("gainers", 4)]
 
 
+async def test_mover_slow_finviz_falls_through_to_yfinance_tier(monkeypatch):
+    monkeypatch.setattr(fetchers, "_FINVIZ_TIMEOUT_SECONDS", 0.01)
+    batch = _counting_sync([{"symbol": "MSFT"}])
+
+    def slow(kind: str, limit: int):
+        time.sleep(0.2)
+        return [{"symbol": "TOO_LATE"}]
+
+    fetcher = MoverFetcher(finviz_fn=slow, batch_quote_fn=batch)
+
+    assert await fetcher.gainers(5) == [{"symbol": "MSFT"}]
+    assert batch.calls == [("gainers", 5)]
+
+
+@pytest.mark.parametrize(
+    ("finviz", "reason"),
+    [
+        (_raising_sync(RuntimeError("finviz down")), "finviz down"),
+        (_counting_sync([]), "no rows"),
+    ],
+)
+async def test_mover_logs_when_finviz_has_no_movers(caplog, finviz, reason):
+    fetcher = MoverFetcher(finviz_fn=finviz, batch_quote_fn=_counting_sync([]))
+
+    with caplog.at_level(logging.WARNING, logger="maverick.market_data.fetchers"):
+        await fetcher.losers(3)
+
+    (record,) = caplog.records
+    assert "losers" in record.getMessage()
+    assert reason in record.getMessage()
+
+
 async def test_mover_all_tiers_empty_returns_empty_list():
     finviz = _counting_sync([])
     batch = _counting_sync([])
@@ -316,11 +350,11 @@ async def test_mover_no_fns_injected_returns_empty_list():
 
 
 def _finviz_frame(**overrides: list) -> pd.DataFrame:
-    """Shaped like finvizfinance 1.3.0's `Overview().screener_view()`.
+    """Shaped like `Overview().screener_view()` before finvizfinance 1.6.
 
-    Rows come back in ticker order, and the change column is headed
-    "Change %" and holds the page text ("5.73%"), not a number. The fake
-    screener ignores filters, so gainers and losers share one frame.
+    The change column is headed "Change %" and holds the page text ("5.73%"),
+    not a number. The fake screener ignores filters and ordering, so gainers
+    and losers share one frame.
     """
     columns: dict[str, list] = {
         "Ticker": ["AAA", "BBB", "CCC", "DDD"],
@@ -340,21 +374,56 @@ def _finviz_frame(**overrides: list) -> pd.DataFrame:
 
 @pytest.fixture
 def serve_finviz(monkeypatch: pytest.MonkeyPatch):
-    """Serve a frame from a stand-in `finvizfinance.screener.overview`."""
+    """Serve a frame from a stand-in `finvizfinance.screener.overview`.
 
-    def _serve(frame: pd.DataFrame | None) -> None:
+    Returns the list of keyword arguments each `screener_view` call received.
+    """
+
+    def _serve(frame: pd.DataFrame | None) -> list[dict[str, object]]:
+        calls: list[dict[str, object]] = []
+
         class FakeOverview:
             def set_filter(self, filters_dict: dict[str, str]) -> None:
                 pass
 
-            def screener_view(self) -> pd.DataFrame | None:
+            def screener_view(self, **kwargs: object) -> pd.DataFrame | None:
+                calls.append(kwargs)
                 return frame
 
         module = ModuleType("finvizfinance.screener.overview")
         monkeypatch.setattr(module, "Overview", FakeOverview, raising=False)
         monkeypatch.setitem(sys.modules, "finvizfinance.screener.overview", module)
+        return calls
 
     return _serve
+
+
+@pytest.mark.parametrize("kind", ["gainers", "losers", "most_active"])
+def test_finviz_filters_are_options_finvizfinance_accepts(kind):
+    from finvizfinance.constants import filter_dict
+
+    for name, option in fetchers._FINVIZ_FILTERS[kind].items():
+        assert option in filter_dict[name]["option"]
+
+
+@pytest.mark.parametrize(
+    ("kind", "order", "ascend"),
+    [
+        ("gainers", "Change", False),
+        ("losers", "Change", True),
+        ("most_active", "Volume", False),
+    ],
+)
+def test_finviz_tier_asks_finviz_for_only_the_top_rows(
+    serve_finviz, kind, order, ascend
+):
+    calls = serve_finviz(_finviz_frame())
+
+    _finviz_tier(kind, 10)
+
+    # `limit` stops finvizfinance after the page that holds the last row.
+    # `verbose=0` stops it from writing a progress bar to stdout.
+    assert calls == [{"order": order, "ascend": ascend, "limit": 10, "verbose": 0}]
 
 
 def test_finviz_tier_ranks_gainers_by_change_percent(serve_finviz):
@@ -395,9 +464,9 @@ def test_finviz_tier_derives_change_from_price_and_percent(serve_finviz):
     assert rows["BBB"]["volume"] == pytest.approx(1.0e6)
 
 
-def test_finviz_tier_reads_a_legacy_numeric_change_column(serve_finviz):
-    # finvizfinance runs a column headed "Change" through `number_covert`,
-    # which turns "5.73%" into the fraction 0.0573.
+def test_finviz_tier_reads_a_numeric_change_column(serve_finviz):
+    # finvizfinance 1.6 and later head the column "Change" and turn "5.73%"
+    # into the fraction 0.0573.
     frame = _finviz_frame(Change=[0.0573, 0.125, -0.031, -0.08]).drop(
         columns=["Change %"]
     )
@@ -505,7 +574,7 @@ def test_yfinance_tier_calls_download_fn_directly_not_batch_history():
         raise AssertionError("tier 2 must not call yf.batch_history")
 
     yf = YFinanceFetcher(download_fn=fake_download)
-    yf.batch_history = _must_not_be_called  # ty: ignore[invalid-assignment]  # instance method patch
+    yf.batch_history = _must_not_be_called
 
     tier2 = _build_yfinance_tier(yf._download_fn)
     result = tier2("gainers", 5)

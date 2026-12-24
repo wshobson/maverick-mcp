@@ -2,7 +2,7 @@
 
 `.github/workflows/publish.yml` automates steps 1-3: a `v*` tag push, or a
 manual `workflow_dispatch` run with `confirm=publish`, runs `build`, then
-`publish-pypi` -> `publish-mcp-registry` and, in parallel, `publish-ghcr`.
+`publish-ghcr` -> `publish-mcp-registry` and, in parallel, `publish-pypi`.
 Steps 4 and 5 are by hand. Every step is **owner-run**: none of this runs as
 part of an agent's standing goal; the Phase 9 exec plan
 (`docs/exec-plans/active/2026-07-20-phase-9-distribution.md`) marks each of
@@ -11,28 +11,27 @@ actions are public and mostly irreversible.
 
 The canonical server identity across every step is `io.github.wshobson/maverick-mcp`.
 `README.md` carries the `<!-- mcp-name: io.github.wshobson/maverick-mcp -->`
-provenance comment the official registry uses to verify PyPI/repo ownership,
+provenance comment the official registry uses to verify PyPI ownership,
 and `server.json` declares the package/transport surface registries read.
 
 v1.0.0 was released on GitHub only and never reached PyPI. Pushing the
 v1.1.0 tag on 2026-09-05 ran the publish workflow: `build` and `publish-ghcr`
 succeeded, `publish-pypi` failed with `invalid-publisher` (see Step 1), and
-`publish-mcp-registry` was skipped. v1.2.0 and v1.2.1 (both 2026-10-17)
-were tagged the same way and take the same path while the PyPI name is
-pending. The steps below
-take the latest release the rest of the way to installable-by-everyone.
+`publish-mcp-registry`, which then depended on PyPI, was skipped. v1.2.0 and
+v1.2.1 (both 2026-10-17) went the same way. From v1.2.2 the registry entry
+lists the GHCR image instead of the PyPI package, so it no longer waits for
+the PyPI name. v1.2.2 (2026-12-21) was the first version in the registry.
 
 ## Sequence overview
 
 1. PyPI publish (the wheel/sdist people actually install).
-2. Official MCP Registry publish via `mcp-publisher` (depends on step 1 for
-   provenance).
-3. GHCR image push (independent of steps 1-2; can happen any time).
-4. Third-party registry submissions (Docker MCP Catalog, Smithery, Glama,
-   PulseMCP, mcp.so).
+2. Official MCP Registry publish via `mcp-publisher` (depends on step 3: the
+   registry checks a label on the published image).
+3. GHCR image push (independent of step 1; can happen any time).
+4. Third-party registry submissions (Smithery, Glama, PulseMCP, mcp.so).
 5. Attach the `.mcpb` bundle to the latest GitHub release.
 
-Steps 1 and 3 are independent of each other. Step 2 needs step 1 done first.
+Steps 1 and 3 are independent of each other. Step 2 needs step 3 done first.
 Step 4 can happen any time after step 1 (most third-party catalogs just want
 a working `pip install`/`uvx` command). Step 5 needs step 1: the bundle
 (Phase 9, Task 2) launches the PyPI package.
@@ -47,20 +46,23 @@ project, which can only exist once the name transfer below completes).
 **Reversible?** No. A version number published to PyPI can never be reused,
 even if yanked. Publishing a version is a one-time, permanent action.
 
-**Status (2026-09-26):** the PyPI name `maverick-mcp-server` is held by an
+**Status (2026-12-21):** the PyPI name `maverick-mcp-server` is held by an
 unrelated, dormant project (all releases removed 2026-06-10, source
 repositories gone), so the trusted-publishing exchange fails with
 `invalid-publisher` no matter how the publisher is configured. A PEP 541
 transfer request is on file with PyPI support (https://github.com/pypi/support/issues/12150);
-it has had no action since it was filed on 2026-09-05. After the transfer: add the
+on 2026-12-18 PyPI support started contacting the current owner. After the transfer: add the
 publisher on the project's own Publishing settings (owner `wshobson`,
 repository `maverick-mcp`, workflow `publish.yml`, environment `pypi`), then
-run `gh workflow run publish.yml --ref v1.2.1 -f confirm=publish`, which
-rebuilds the tag and publishes PyPI, the MCP Registry, and GHCR (re-pushing
-the `1.2.1` and `latest` image tags). Without `--ref v1.2.1` the run builds
+run `gh workflow run publish.yml --ref v1.2.3 -f confirm=publish`, which
+rebuilds the tag, publishes to PyPI, and re-pushes the `1.2.3` and `latest`
+image tags. Its `publish-mcp-registry` job fails, because the registry does not
+accept the same version twice. Without `--ref v1.2.3` the run builds
 `main`, which carries post-release changes under the same version number,
 and tags the image `main`. Until then the README must not point installs at
-the PyPI name.
+the PyPI name. In the next release after the transfer, add a `pypi` package
+entry to `server.json` and make `publish-mcp-registry` wait for `publish-pypi`
+as well.
 
 ### Option A: trusted publishing + the publish workflow
 
@@ -76,11 +78,11 @@ the PyPI name.
      blank environment does not match and PyPI rejects the run as
      `invalid-publisher`.
 2. Start the workflow. For a new version, pushing its tag fires the tag
-   trigger (`git push origin vX.Y.Z`). The `v1.2.1` tag is already on
+   trigger (`git push origin vX.Y.Z`). The `v1.2.3` tag is already on
    GitHub, and pushing an existing tag again fires nothing, so dispatch the
    run against the tag instead:
    ```bash
-   gh workflow run publish.yml --repo wshobson/maverick-mcp --ref v1.2.1 -f confirm=publish
+   gh workflow run publish.yml --repo wshobson/maverick-mcp --ref v1.2.3 -f confirm=publish
    ```
 3. Watch the run: `gh run watch --repo wshobson/maverick-mcp`.
 
@@ -117,18 +119,20 @@ until published" phrasing and state real PyPI availability.
 
 ## Step 2: official MCP Registry publish
 
-**Depends on:** Step 1 (the registry verifies PyPI ownership via the
-`mcp-name` comment in the published package's README, which must match the
-`server.json` `name` field).
+**Depends on:** Step 3 (the registry verifies ownership by reading the
+`io.modelcontextprotocol.server.name` label from the published image, which
+must match the `server.json` `name` field). A `pypi` entry would also need
+Step 1, because the registry checks the `mcp-name` comment in the published
+package's README.
 
 **Credential needed:** `mcp-publisher` registry auth -- typically a GitHub
 OAuth login tied to the `wshobson` account (the registry uses GitHub identity
 to authorize `io.github.wshobson/*` server names). See the `mcp-publisher`
 CLI's own `login` command for the current auth flow.
 
-**Reversible?** Mostly. The registry supports updating an existing
-`server.json` version or marking a server `deprecated`, but the published
-history remains visible.
+**Reversible?** Partly. A published version cannot be changed or published
+again; `mcp-publisher status` can mark it `deprecated`, and the history remains
+visible.
 
 ```bash
 # Command syntax matches the registry's quickstart as of 2026-07-20; confirm
@@ -139,7 +143,7 @@ mcp-publisher publish
 
 Run this from the repo root so `mcp-publisher` picks up `server.json`. The
 `publish-mcp-registry` job in `.github/workflows/publish.yml` already runs
-`mcp-publisher` (with `login github-oidc`) once `publish-pypi` succeeds in
+`mcp-publisher` (with `login github-oidc`) once `publish-ghcr` succeeds in
 the same run -- pick one path, not both.
 
 Verify the listing appears in the registry's search/detail page for
@@ -156,7 +160,7 @@ GHCR, but once pulled by others the image content is out in the world.
 
 **Status:** the workflow's `publish-ghcr` job pushed
 `ghcr.io/wshobson/maverick-mcp:1.1.0` and `:latest` on 2026-09-05, and the
-`v1.2.0` and `v1.2.1` tags ran the same job. From v1.2.1 the job builds
+later release tags ran the same job. From v1.2.1 the job builds
 `linux/amd64` and `linux/arm64` under QEMU. The manual
 commands below are for a later version; build from a checkout of that
 version's tag.
@@ -182,21 +186,14 @@ is not on `PATH`, so use `uv run python -m maverick.server --help` there.
 
 ### The Docker package entry in server.json
 
-`server.json` has carried an `oci` package entry for the GHCR image since
-2026-07-20, in the registry's current camelCase schema:
+The GHCR image is the only package in `server.json`. The image's default
+command serves HTTP, so the entry's `packageArguments` start it with
+`maverick-mcp --transport stdio`, and `runtimeArguments` mount the
+`maverick-data` volume. The registry rejects an `oci` entry that has a
+`version` field and any remote on `localhost`.
 
-```json
-{
-  "registryType": "oci",
-  "identifier": "ghcr.io/wshobson/maverick-mcp:1.2.1",
-  "version": "1.2.1",
-  "transport": { "type": "stdio" }
-}
-```
-
-For a new release, bump its `identifier` tag and `version` with the rest of
-`server.json`, re-validate against the schema (see below), and let Step 2
-push the updated `server.json`.
+For a new release, bump the top-level `version` and the `identifier` tag,
+re-validate (see below), and let Step 2 push the updated `server.json`.
 
 ## Step 4: third-party registry submissions
 
@@ -207,16 +204,18 @@ scratch."
 
 | Registry | Mechanism | Account needed |
 | --- | --- | --- |
-| Docker MCP Catalog | GitHub PR against the catalog repo | `wshobson` GitHub account |
+| Docker MCP Catalog | Closed: the catalog repo is archived | none |
 | Smithery | `smithery` CLI push | Smithery account linked to the repo |
 | Glama | Indexes the repo from GitHub; claim the existing listing | Glama account |
 | PulseMCP | Crawled; its submit page is paused and points to the official registry | none |
 | mcp.so | Web submission form | mcp.so account (or none) |
 
-**Status (2026-09-26):** the Docker MCP Catalog PR,
-[docker/mcp-registry#4490](https://github.com/docker/mcp-registry/pull/4490),
-was filed on 2026-07-20 against a pre-v1.1.0 commit and has had no activity
-since. Glama already lists the repo, unclaimed, at
+**Docker MCP Catalog, closed (2026-12-21):** Docker archived its catalog
+repository in December 2026, so
+[docker/mcp-registry#4490](https://github.com/docker/mcp-registry/pull/4490)
+cannot be merged. No replacement process had been announced.
+
+**Status (2026-09-26):** Glama already lists the repo, unclaimed, at
 <https://glama.ai/mcp/servers/@wshobson/maverick-mcp>. PulseMCP lists it from
 its own crawl at
 <https://www.pulsemcp.com/servers/wshobson-maverick-financial-analysis>, with
@@ -244,7 +243,7 @@ delisting on request but there is no self-service undo for most of these.
 make bundle   # builds dist/maverick-mcp.mcpb (thin bundle: launches the
               # PyPI package via uvx; requires uv + the PyPI publish first)
 npx @anthropic-ai/mcpb validate dist/manifest.json  # official validator
-gh release upload v1.2.1 dist/maverick-mcp.mcpb
+gh release upload v1.2.3 dist/maverick-mcp.mcpb
 ```
 
 The bundle vendors no code -- its manifest launches
@@ -260,9 +259,14 @@ that Claude Desktop can install it as a one-click bundle.
 python3 -c "import json; json.load(open('server.json'))"
 ```
 
-For real schema validation (not just JSON syntax), fetch the schema and
-validate against it -- the `$schema` field in `server.json` names the exact
-URL to use:
+For the registry's own rules, run its validator, which publishes nothing:
+
+```bash
+mcp-publisher validate server.json
+```
+
+The schema alone is not enough: it accepted a `localhost` remote that the
+registry rejects. To check only the schema, fetch the URL in `$schema`:
 
 ```bash
 uv run --with jsonschema python3 - <<'EOF'

@@ -1,12 +1,9 @@
-# Release publishing: PyPI -> MCP Registry -> GHCR image.
+# Release publishing: GHCR image -> MCP Registry, and PyPI in parallel.
 #
-# INERT until two owner actions happen (see docs/runbooks/releasing.md):
-#   1. PyPI trusted publishing is configured for this repo
-#      (pypi.org -> project maverick-mcp-server -> Publishing -> add
-#      GitHub publisher: owner wshobson, repo maverick-mcp, workflow
-#      publish.yml, environment pypi), and
-#   2. a v* tag is pushed (v1.0.0 predates this workflow, so the first
-#      run needs either a new tag or a manual workflow_dispatch).
+# publish-pypi fails with invalid-publisher until the PyPI name transfers and
+# trusted publishing is configured (see docs/runbooks/releasing.md). It does
+# not block the other jobs: server.json lists only the GHCR image, so the
+# registry entry depends on publish-ghcr.
 #
 # The MCP Registry job authenticates via GitHub OIDC (no secret needed);
 # the io.github.wshobson/* namespace is proven by the repo identity.
@@ -65,7 +62,7 @@ jobs:
         uses: pypa/gh-action-pypi-publish@release/v1
 
   publish-mcp-registry:
-    needs: publish-pypi
+    needs: publish-ghcr
     runs-on: ubuntu-latest
     permissions:
       id-token: write # MCP Registry OIDC authentication
