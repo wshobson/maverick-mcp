@@ -22,7 +22,8 @@ from maverick.backtesting.strategies.ml.regime_detector import (  # noqa: E402
     MarketRegimeDetector,
 )
 
-SLOW_SECONDS = 0.8
+LIMIT_SECONDS = 0.5
+SLOW_SECONDS = 10.0  # or until the test lets go, which it does at once
 
 
 class _MarketData:
@@ -113,16 +114,17 @@ async def test_time_limit_returns_while_the_computation_still_runs(
 
     original = getattr(owner, name)
     computed_in: set[int] = set()
+    let_go = threading.Event()
 
     def _slow(*args, **kwargs):
         if not computed_in:
             computed_in.add(threading.get_ident())
-            time.sleep(SLOW_SECONDS)
+            let_go.wait(SLOW_SECONDS)
         return original(*args, **kwargs)
 
     monkeypatch.setattr(owner, name, _slow)
     market_data = _MarketData(ohlcv)
-    service = _service(market_data, seconds=0.3)
+    service = _service(market_data, seconds=LIMIT_SECONDS)
 
     ticks = 0
 
@@ -134,12 +136,15 @@ async def test_time_limit_returns_while_the_computation_still_runs(
 
     other_work = asyncio.create_task(_other_work())
     started = time.perf_counter()
-    with pytest.raises(ValueError, match="timed out after 0.3s"):
-        await call(service)
-    elapsed = time.perf_counter() - started
-    other_work.cancel()
+    try:
+        with pytest.raises(ValueError, match="timed out after 0.5s"):
+            await call(service)
+        elapsed = time.perf_counter() - started
+    finally:
+        let_go.set()
+        other_work.cancel()
 
-    assert elapsed < SLOW_SECONDS
+    assert elapsed < SLOW_SECONDS / 2
     assert ticks >= 5
     # Prices, and so the database, stay on the event loop's own thread.
     assert market_data.threads == {threading.get_ident()}
