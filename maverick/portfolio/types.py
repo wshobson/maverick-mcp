@@ -103,7 +103,7 @@ class ComparisonResult(BaseModel):
     technical, volume, rankings) are nested dicts, not sub-models."""
 
     comparison: dict[str, dict[str, Any]]
-    best_performer: str
+    best_performer: str | None
     strongest_trend: str
     period_days: int
     as_of: str
@@ -298,7 +298,10 @@ class StrategyPerformancePayload(BaseModel):
     """Aggregated performance for a strategy tag (`strategy_performance`
     table), persisted and only recomputed when a tagged trade closes --
     reading this before any trade with the tag has closed returns nothing
-    (the service layer reports `found: False`), matching legacy exactly."""
+    (the service layer reports `found: False`), matching legacy exactly.
+
+    `profit_factor` is None when the tag has no losing trades: there is no
+    loss to divide by."""
 
     strategy_tag: str
     period: str
@@ -308,4 +311,4 @@ class StrategyPerformancePayload(BaseModel):
     avg_win: float
     avg_loss: float
     expectancy: float
-    profit_factor: float
+    profit_factor: float | None

@@ -819,9 +819,8 @@ def test_strategy_performance_payload_round_trips_through_model_dump():
     assert StrategyPerformancePayload.model_validate(data) == perf
 
 
-def test_strategy_performance_payload_allows_infinite_profit_factor():
-    """No losing trades yields `float("inf")` (see `service_journal.py`'s
-    `_recompute_strategy`, matching legacy exactly)."""
+def test_strategy_performance_payload_allows_no_profit_factor():
+    """No losing trades: nothing to divide by, so there is no value."""
     perf = StrategyPerformancePayload(
         strategy_tag="solo",
         period="all_time",
@@ -831,6 +830,6 @@ def test_strategy_performance_payload_allows_infinite_profit_factor():
         avg_win=10.0,
         avg_loss=0.0,
         expectancy=10.0,
-        profit_factor=float("inf"),
+        profit_factor=None,
     )
-    assert perf.profit_factor == float("inf")
+    assert perf.profit_factor is None

@@ -214,16 +214,16 @@ def _compare_one(frame: pd.DataFrame) -> dict[str, Any]:
     close = frame["Close"]
     current_price = float(close.iloc[-1])
     start_price = float(close.iloc[0])
+    # Stored prices keep 4 decimals, so a very low one can be 0.
     price_change_pct = (
-        ((current_price - start_price) / start_price) * 100 if start_price else 0.0
+        round((current_price - start_price) / start_price * 100, 2)
+        if len(close) > 1 and start_price
+        else None
     )
-
+    # NaN when it is undefined: with fewer than two returns, or when a price
+    # of 0 makes a return infinite.
     returns = close.pct_change().dropna()
-    volatility = (
-        float(returns.std() * (_TRADING_DAYS_PER_YEAR**0.5) * 100)
-        if len(returns) > 1
-        else 0.0
-    )
+    volatility = float(returns.std() * (_TRADING_DAYS_PER_YEAR**0.5) * 100)
 
     rsi_series = compute_rsi(close)
     latest_rsi = rsi_series.iloc[-1] if len(rsi_series) > 0 else float("nan")
@@ -258,10 +258,12 @@ def _compare_one(frame: pd.DataFrame) -> dict[str, Any]:
     return {
         "current_price": current_price,
         "performance": {
-            "price_change_pct": round(price_change_pct, 2),
+            "price_change_pct": price_change_pct,
             "period_high": float(frame["High"].max()),
             "period_low": float(frame["Low"].min()),
-            "volatility_annual": round(volatility, 2),
+            "volatility_annual": (
+                round(volatility, 2) if math.isfinite(volatility) else None
+            ),
         },
         "technical": {
             "rsi": current_rsi,
@@ -300,9 +302,11 @@ async def compare_tickers(
         ticker: _compare_one(frames[ticker]) for ticker in tickers
     }
 
+    # Highest first; a ticker without a price change comes last.
+    changes = {t: comparison[t]["performance"]["price_change_pct"] for t in tickers}
     perf_sorted = sorted(
         tickers,
-        key=lambda t: comparison[t]["performance"]["price_change_pct"],
+        key=lambda t: -math.inf if changes[t] is None else changes[t],
         reverse=True,
     )
     trend_sorted = sorted(
@@ -318,7 +322,9 @@ async def compare_tickers(
 
     return ComparisonResult(
         comparison=comparison,
-        best_performer=perf_sorted[0],
+        best_performer=(
+            perf_sorted[0] if changes[perf_sorted[0]] is not None else None
+        ),
         strongest_trend=trend_sorted[0],
         period_days=resolved_days,
         as_of=datetime.now(UTC).isoformat(),

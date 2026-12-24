@@ -244,6 +244,13 @@ and explicit offsets are converted to UTC before storage. Historical SQLite
 rows without timezone information are interpreted as UTC because their original
 offsets cannot be recovered.
 
+A strategy tag without losing trades has a null `profit_factor`, because there
+is no loss to divide by. The `strategy_performance` table does not allow NULL in
+that column, so it stores 0 there, and infinity in rows from older versions.
+Every read returns null when `loss_count` is 0, so no migration is needed.
+`portfolio_get_strategy_performance` with `compare` ranks by expectancy, so a
+null does not affect the order.
+
 
 ## ATR position sizing and correlation
 

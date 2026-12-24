@@ -9,9 +9,11 @@ so it is constructed directly here rather than via `PortfolioService`.
 from decimal import Decimal
 
 import pytest
+from sqlalchemy import insert, select
 
 from maverick.platform.config import DatabaseSettings
 from maverick.platform.db import create_engine_from_settings
+from maverick.portfolio.journal import STRATEGY_PERFORMANCE
 from maverick.portfolio.service_journal import JournalService
 from maverick.portfolio.types import JournalEntryPayload
 
@@ -369,10 +371,7 @@ async def test_get_strategy_performance_returns_none_before_any_close(tmp_path):
     assert await service.get_strategy_performance("untouched") is None
 
 
-async def test_strategy_performance_all_wins_gives_infinite_profit_factor(tmp_path):
-    """No losing trades: profit_factor is `float("inf")`, matching legacy
-    `StrategyTracker.recompute` exactly (its own "capped for serialization"
-    comment does not reflect what its code actually does)."""
+async def test_strategy_performance_without_losses_has_no_profit_factor(tmp_path):
     service = _service(tmp_path)
     entry = await service.add_trade(
         symbol="AAPL",
@@ -386,7 +385,61 @@ async def test_strategy_performance_all_wins_gives_infinite_profit_factor(tmp_pa
     perf = await service.get_strategy_performance("solo")
 
     assert perf is not None
-    assert perf.profit_factor == float("inf")
+    assert perf.profit_factor is None
+
+
+@pytest.mark.parametrize(
+    "backend",
+    ["sqlite", pytest.param("postgresql", marks=pytest.mark.integration)],
+)
+async def test_infinite_profit_factor_stored_by_an_older_version_reads_as_none(
+    tmp_path, request, backend
+):
+    """A tag without losses used to be stored as infinity, in a column that
+    existing databases declare NOT NULL. The row must read back and update."""
+    if backend == "postgresql":
+        engine = create_engine_from_settings(
+            DatabaseSettings(url=request.getfixturevalue("portfolio_postgres_url"))
+        )
+    else:
+        engine = _engine(tmp_path)
+    service = JournalService(engine)
+    entry = await service.add_trade(
+        "AAPL", "long", Decimal("100"), Decimal("1"), tags=["old"]
+    )
+    older = {"period": "all_time", "total_pnl": 5.0, "avg_win": 5.0, "avg_loss": 0.0}
+    with engine.begin() as connection:
+        connection.execute(
+            insert(STRATEGY_PERFORMANCE),
+            [
+                {
+                    **older,
+                    "strategy_tag": tag,
+                    "win_count": 1,
+                    "loss_count": 0,
+                    "expectancy": expectancy,
+                    "profit_factor": float("inf"),
+                }
+                for tag, expectancy in (("old", 5.0), ("best", 9.0))
+            ],
+        )
+        stored = connection.execute(select(STRATEGY_PERFORMANCE.c.profit_factor))
+        assert stored.scalars().all() == [float("inf")] * 2
+
+    perf = await service.get_strategy_performance("old")
+    assert perf is not None
+    assert perf.profit_factor is None
+    ranked = await service.compare_strategies()
+    assert [(p.strategy_tag, p.profit_factor) for p in ranked] == [
+        ("best", None),
+        ("old", None),
+    ]
+
+    await service.close_trade(entry.id, Decimal("110"))
+    perf = await service.get_strategy_performance("old")
+    assert perf is not None
+    assert (perf.total_pnl, perf.profit_factor) == (10.0, None)
+    engine.dispose()
 
 
 async def test_close_trade_recomputes_every_tag_on_the_entry(tmp_path):

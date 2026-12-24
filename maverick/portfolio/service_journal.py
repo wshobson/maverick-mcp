@@ -24,9 +24,11 @@ docstring), so Decimal never touches the database directly. `shares` is
 matching `ledger.py`'s own `PositionPayload.shares` convention.
 
 Strategy-performance recompute (`_recompute_strategy`) ports legacy
-`StrategyTracker.recompute` exactly: it re-aggregates from every closed,
-tagged trade each time (not an incremental running total), matching
-legacy's read-all-then-aggregate approach -- correct at personal-use scale.
+`StrategyTracker.recompute`: it re-aggregates from every closed, tagged
+trade each time (not an incremental running total), matching legacy's
+read-all-then-aggregate approach -- correct at personal-use scale. One
+difference: legacy reported an infinite profit factor for a tag without
+losing trades, which JSON cannot carry, so here it is None.
 """
 
 import asyncio
@@ -242,15 +244,11 @@ class JournalService:
                 else:
                     expectancy_dec = Decimal("0.00")
 
-                if total_loss_pnl_dec != 0:
-                    profit_factor = float(
-                        _quantize(total_win_pnl_dec / abs(total_loss_pnl_dec))
-                    )
-                else:
-                    # No losses: infinite profit factor -- matches legacy
-                    # `StrategyTracker.recompute` exactly (its "capped for
-                    # serialization" comment does not reflect its own code).
-                    profit_factor = float("inf") if total_win_pnl_dec > 0 else 0.0
+                profit_factor = (
+                    float(_quantize(total_win_pnl_dec / abs(total_loss_pnl_dec)))
+                    if loss_count > 0
+                    else None
+                )
 
                 return journal.upsert_strategy_performance(
                     session,

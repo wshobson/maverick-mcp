@@ -232,6 +232,9 @@ def read_closed_trades(session: Session) -> list[JournalEntryPayload]:
 
 
 def _row_to_performance(row: Any) -> StrategyPerformancePayload:
+    """`profit_factor` is None for a row without losses, whatever is stored:
+    older versions wrote infinity there, and the column is NOT NULL in every
+    existing database, so it cannot hold NULL without a migration."""
     return StrategyPerformancePayload(
         strategy_tag=row.strategy_tag,
         period=row.period,
@@ -241,7 +244,7 @@ def _row_to_performance(row: Any) -> StrategyPerformancePayload:
         avg_win=row.avg_win,
         avg_loss=row.avg_loss,
         expectancy=row.expectancy,
-        profit_factor=row.profit_factor,
+        profit_factor=row.profit_factor if row.loss_count else None,
     )
 
 
@@ -256,10 +259,11 @@ def upsert_strategy_performance(
     avg_win: float,
     avg_loss: float,
     expectancy: float,
-    profit_factor: float,
+    profit_factor: float | None,
 ) -> StrategyPerformancePayload:
     """Upsert the aggregated row for `strategy_tag` (unique constraint on
-    `strategy_tag` makes this an insert-or-update, matching legacy)."""
+    `strategy_tag` makes this an insert-or-update, matching legacy). A
+    `profit_factor` of None is stored as 0; `_row_to_performance` restores it."""
     existing = session.execute(
         select(STRATEGY_PERFORMANCE.c.id).where(
             STRATEGY_PERFORMANCE.c.strategy_tag == strategy_tag
@@ -274,7 +278,7 @@ def upsert_strategy_performance(
         "avg_win": avg_win,
         "avg_loss": avg_loss,
         "expectancy": expectancy,
-        "profit_factor": profit_factor,
+        "profit_factor": 0.0 if profit_factor is None else profit_factor,
     }
     if existing is None:
         session.execute(

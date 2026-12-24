@@ -182,6 +182,8 @@ def check_position_risk(
         )
 
     projected = compute_dashboard(merged, settings)
+    if not math.isfinite(projected.total_value):
+        raise ValueError("new_shares or new_price is too large to calculate the risk")
     position_value = new_shares * new_price
 
     return PositionRiskCheck(
@@ -240,7 +242,12 @@ def regime_adjusted_size(
     risk_amount = account_size * (adjusted_risk_pct / 100.0)
 
     risk_per_share = abs(entry_price - stop_loss)
-    shares = int(risk_amount / risk_per_share) if risk_per_share > 0 else 0
+    unrounded_shares = risk_amount / risk_per_share if risk_per_share > 0 else 0.0
+    if not math.isfinite(risk_amount) or not math.isfinite(
+        unrounded_shares * entry_price
+    ):
+        raise ValueError("account_size or risk_pct is too large to calculate a size")
+    shares = int(unrounded_shares)
     position_value = shares * entry_price
 
     return RegimeAdjustedSizing(

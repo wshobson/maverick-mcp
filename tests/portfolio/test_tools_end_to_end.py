@@ -1,0 +1,144 @@
+"""Portfolio tools called through an in-memory MCP client, on real services.
+
+`test_tools.py` stubs the services. These tests keep the services and the
+database real and replace only the market data, so they also cover what the
+client library refuses to send, such as a non-finite number.
+"""
+
+from typing import Any
+
+import pytest
+from fastmcp import Client, FastMCP
+
+from maverick.portfolio import tools
+from maverick.portfolio.service import PortfolioService
+from maverick.portfolio.service_journal import JournalService
+from tests.portfolio.test_service import StubMarketData, _engine, _ohlcv_frame
+
+
+@pytest.fixture
+def market_data() -> StubMarketData:
+    return StubMarketData()
+
+
+@pytest.fixture
+def call(tmp_path, market_data):
+    engine = _engine(tmp_path)
+    tools.configure(
+        PortfolioService(engine, market_data),
+        JournalService(engine),
+    )
+    mcp = FastMCP("portfolio")
+    tools.register(mcp)
+
+    async def _call(name: str, **arguments: Any) -> dict[str, Any]:
+        async with Client(mcp) as client:
+            return (await client.call_tool(f"portfolio_{name}", arguments)).data
+
+    yield _call
+    engine.dispose()
+
+
+# -- undefined numbers are null -------------------------------------------
+
+
+async def _closed_trade(call, tag: str, exit_price: float) -> None:
+    trade = await call(
+        "journal_add_trade",
+        symbol="AAPL",
+        side="long",
+        entry_price=100,
+        shares=1,
+        tags=[tag],
+    )
+    closed = await call(
+        "journal_close_trade", entry_id=trade["id"], exit_price=exit_price
+    )
+    assert closed["status"] == "success"
+
+
+async def test_profit_factor_is_null_without_losing_trades(call):
+    await _closed_trade(call, "wins", 110)
+    await _closed_trade(call, "flat", 100)
+    await _closed_trade(call, "mixed", 104)
+    await _closed_trade(call, "mixed", 98)
+
+    single = await call("get_strategy_performance", strategy_tag="wins")
+    assert single["status"] == "success"
+    assert single["profit_factor"] is None
+    assert single["win_count"] == 1
+
+    compared = await call("get_strategy_performance", compare=True)
+    assert [
+        (s["rank"], s["strategy_tag"], s["profit_factor"])
+        for s in compared["strategies"]
+    ] == [(1, "wins", None), (2, "mixed", 2.0), (3, "flat", None)]
+
+
+async def test_comparison_of_a_stock_that_was_priced_at_zero(call, market_data):
+    """Yahoo's adjusted prices are stored to 4 places, so a very low one is 0."""
+    market_data._frames = {
+        "ZERO": _ohlcv_frame([0.0, 1.0, 2.0, 3.0]),
+        "DOWN": _ohlcv_frame([10.0, 9.0, 8.0, 7.0]),
+        "ONEDAY": _ohlcv_frame([5.0]),
+    }
+
+    result = await call("compare_tickers", tickers=["ZERO", "DOWN", "ONEDAY"])
+
+    assert result["status"] == "success"
+    performance = {t: c["performance"] for t, c in result["comparison"].items()}
+    assert performance["ZERO"]["price_change_pct"] is None
+    assert performance["ZERO"]["volatility_annual"] is None
+    assert performance["ONEDAY"]["price_change_pct"] is None
+    assert performance["ONEDAY"]["volatility_annual"] is None
+    assert performance["DOWN"]["price_change_pct"] == -30.0
+    assert result["best_performer"] == "DOWN"
+    ranks = {
+        t: c["rankings"]["performance_rank"] for t, c in result["comparison"].items()
+    }
+    assert ranks == {"DOWN": 1, "ZERO": 2, "ONEDAY": 3}
+
+
+async def test_comparison_names_no_best_performer_when_none_is_defined(
+    call, market_data
+):
+    market_data._frames = {
+        "A": _ohlcv_frame([5.0]),
+        "B": _ohlcv_frame([6.0]),
+    }
+    result = await call("compare_tickers", tickers=["A", "B"])
+    assert result["status"] == "success"
+    assert result["best_performer"] is None
+
+
+@pytest.mark.parametrize(
+    "shares,entry_price", [(1e200, 1e200), (1.0, 1e308)], ids=["new", "merged"]
+)
+async def test_position_risk_too_large_to_compute_is_an_error(
+    call, market_data, shares, entry_price
+):
+    market_data._quotes = {"AAPL": 10.0}
+    await call("add_position", ticker="AAPL", shares=100, purchase_price=10)
+    result = await call(
+        "check_position_risk", ticker="AAPL", shares=shares, entry_price=entry_price
+    )
+    assert result["status"] == "error"
+    assert "too large" in result["error"]
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"account_size": 1e308, "entry_price": 1e10, "stop_loss": 1e10 - 1},
+        {"risk_pct": 1e308, "stop_loss": 100},
+        {"account_size": 1e308, "stop_loss": 100 - 1e-9},
+    ],
+)
+async def test_regime_sizing_too_large_to_compute_is_an_error(
+    call, market_data, overrides
+):
+    market_data._frames = {"SPY": _ohlcv_frame([100.0 + i for i in range(61)])}
+    arguments = {"account_size": 1e5, "entry_price": 100, "stop_loss": 95, **overrides}
+    result = await call("get_regime_adjusted_sizing", **arguments)
+    assert result["status"] == "error"
+    assert "too large" in result["error"]

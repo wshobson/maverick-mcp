@@ -244,13 +244,12 @@ async def portfolio_get_strategy_performance(
     Returns `win_count`, `loss_count`, `total_trades` (without break-even trades),
     `total_pnl`, `avg_win`, `avg_loss` (a positive number), `expectancy` (average
     dollars per win or loss), and `profit_factor` (total won divided by total lost),
-    over all closed trades with the tag. With `compare`, returns `strategies`, each
-    with these fields and a `rank`, highest expectancy first.
+    over all closed trades with the tag. `profit_factor` is null when the tag has no
+    losing trades, since there is nothing to divide by. With `compare`, returns
+    `strategies`, each with these fields and a `rank`, highest expectancy first.
 
     Statistics are saved when portfolio_journal_close_trade closes a tagged trade. A
-    tag with no closed trades returns `found` false. While a tag has wins but no
-    losses, any call that includes it fails, because its profit factor is infinite;
-    use portfolio_journal_list_trades instead. Reads only the local database.
+    tag with no closed trades returns `found` false. Reads only the local database.
 
     Args:
         strategy_tag: Tag to report on, matched exactly, including upper and lower

@@ -85,7 +85,9 @@ async def portfolio_compare_tickers(
     low, and annualized volatility over the period (changes and volatility in
     percent); 14-day RSI; a trend score from 0 (down) to 3 (up); latest and average
     volume and the percent change from 21 trading days earlier; and ranks. It also
-    returns `best_performer` and `strongest_trend`.
+    returns `best_performer` and `strongest_trend`. A price change or volatility that
+    cannot be calculated, from too few days or a stored price of 0, is null, and a
+    ticker without a price change ranks last.
 
     Prices are daily, adjusted for splits and dividends, fetched from Yahoo Finance,
     and stored locally. If any ticker has no price data, the whole call returns an
