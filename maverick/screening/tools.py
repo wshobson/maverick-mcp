@@ -5,7 +5,12 @@ from typing import Any, cast
 from fastmcp import FastMCP
 
 from maverick.screening.service import ScreeningService
-from maverick.screening.types import ScreeningCriteria, ScreeningResult, ScreenName
+from maverick.screening.types import (
+    ScreeningCriteria,
+    ScreeningResult,
+    ScreenName,
+    UniverseName,
+)
 
 _READ_ONLY_ANNOTATIONS = {"read_only_hint": True}
 _RUN_SCREENS_ANNOTATIONS = {
@@ -14,13 +19,28 @@ _RUN_SCREENS_ANNOTATIONS = {
     "idempotent_hint": True,
 }
 
-# The universe is every symbol in the local `md_stocks` table, which only a
-# price-history fetch fills, so a fresh install has nothing to screen.
-_EMPTY_UNIVERSE_ERROR = (
-    "No symbols are known locally yet, so there is nothing to screen. Fetch "
-    "price history for the tickers you want to screen with "
+_ADD_SYMBOLS_HINT = (
+    "fetch price history for the tickers you want to screen with "
     "market_data_get_price_history or market_data_get_price_history_batch, "
     "then run the screens again."
+)
+# `local` is only the symbols the user loaded, so a fresh install has none.
+_NO_LOCAL_SYMBOLS_ERROR = (
+    "No symbols are loaded locally yet, so there is nothing to screen. Run "
+    'again with universe="combined" to screen the largest US stocks, or '
+    + _ADD_SYMBOLS_HINT
+)
+# `combined` is empty only when Yahoo's screener gave nothing and the user
+# has loaded nothing either.
+_NO_SYMBOLS_ERROR = (
+    "Yahoo's stock screener returned no symbols and none are loaded locally, "
+    "so there is nothing to screen. Try again later, or " + _ADD_SYMBOLS_HINT
+)
+# A run in which no symbol qualifies stores no rows either, so the message
+# covers both cases.
+_NO_SNAPSHOT_MESSAGE = (
+    "No screening results are stored. Run screening_run_screens to compute "
+    "them. If you already ran it, no symbol qualified."
 )
 
 _service: ScreeningService | None = None
@@ -43,12 +63,18 @@ def _require_service() -> ScreeningService:
     return _service
 
 
-def _results_payload(results: list[ScreeningResult]) -> dict[str, Any]:
-    return {
+async def _results_payload(
+    service: ScreeningService, results: list[ScreeningResult], screen: ScreenName
+) -> dict[str, Any]:
+    """The result list, plus what to do when nothing is stored for `screen`."""
+    payload: dict[str, Any] = {
         "status": "success",
         "results": [result.model_dump() for result in results],
         "count": len(results),
     }
+    if not results and not await service.has_snapshot(screen):
+        payload["message"] = _NO_SNAPSHOT_MESSAGE
+    return payload
 
 
 async def screening_get_bullish(
@@ -58,7 +84,7 @@ async def screening_get_bullish(
     try:
         service = _require_service()
         results = await service.get_bullish(limit, min_score)
-        return _results_payload(results)
+        return await _results_payload(service, results, "bullish")
     except Exception as exc:
         return {"status": "error", "error": str(exc)}
 
@@ -70,7 +96,7 @@ async def screening_get_bearish(
     try:
         service = _require_service()
         results = await service.get_bearish(limit, min_score)
-        return _results_payload(results)
+        return await _results_payload(service, results, "bearish")
     except Exception as exc:
         return {"status": "error", "error": str(exc)}
 
@@ -82,7 +108,7 @@ async def screening_get_supply_demand(
     try:
         service = _require_service()
         results = await service.get_supply_demand(limit, min_momentum_score)
-        return _results_payload(results)
+        return await _results_payload(service, results, "supply_demand")
     except Exception as exc:
         return {"status": "error", "error": str(exc)}
 
@@ -94,6 +120,11 @@ async def screening_get_all() -> dict[str, Any]:
         all_results = await service.get_all()
         payload = all_results.model_dump()
         payload["status"] = "success"
+        # No filter applies here, so three empty lists mean nothing is stored.
+        if not (
+            all_results.bullish or all_results.bearish or all_results.supply_demand
+        ):
+            payload["message"] = _NO_SNAPSHOT_MESSAGE
         return payload
     except Exception as exc:
         return {"status": "error", "error": str(exc)}
@@ -116,34 +147,53 @@ async def screening_get_by_criteria(
             min_combined_score=min_combined_score,
         )
         results = await service.get_by_criteria(criteria, limit)
-        return _results_payload(results)
+        return await _results_payload(service, results, "bullish")
     except Exception as exc:
         return {"status": "error", "error": str(exc)}
 
 
-async def screening_run_screens(screen: str | None = None) -> dict[str, Any]:
+async def screening_run_screens(
+    screen: str | None = None, universe: str = "combined"
+) -> dict[str, Any]:
     """Recompute one screen (or all three when `screen` is omitted) and persist it.
+
+    `universe` picks the symbols to screen:
+    - "combined" (default): the symbols you have loaded, then the largest US
+      stocks from Yahoo's screener, up to SCR_UNIVERSE_MAX (200) in total.
+      Works on a fresh install and needs no API key. If Yahoo's screener
+      fails, it screens your loaded symbols only and says so.
+    - "local": only the symbols you have loaded with a price-history fetch.
 
     Always returns a `screen name -> ScreenRun` mapping under `results`, even
     for a single explicit screen, so callers never need to branch on shape.
-    Screens only symbols already known locally; with none, returns an error
-    that says how to add them.
+    `universe` in the result says which universe was used and how many
+    symbols came from each source. With no symbols to screen, returns an
+    error that says how to get some.
     """
     try:
         service = _require_service()
+        # The service validates `screen` and `universe` at runtime (raising
+        # ValueError for an unknown value, caught below as an honest error
+        # payload); these casts only satisfy the type checker for values
+        # whose validity isn't known until then.
+        chosen = cast(UniverseName, universe)
         if screen is None:
-            runs = await service.run_all_screens()
+            runs = await service.run_all_screens(chosen)
         else:
-            # `run_screen` itself validates `screen` at runtime (raising
-            # ValueError for anything outside ScreenName, caught below as an
-            # honest error payload); this cast only satisfies the type
-            # checker for a value whose validity isn't known until then.
-            runs = {screen: await service.run_screen(cast(ScreenName, screen))}
+            runs = {screen: await service.run_screen(cast(ScreenName, screen), chosen)}
         if all(run.symbols_screened == 0 for run in runs.values()):
-            return {"status": "error", "error": _EMPTY_UNIVERSE_ERROR}
+            error = (
+                _NO_LOCAL_SYMBOLS_ERROR if universe == "local" else _NO_SYMBOLS_ERROR
+            )
+            return {"status": "error", "error": error}
+        # One sweep screens one universe, so every run carries the same one.
+        used = next(iter(runs.values())).universe
         return {
             "status": "success",
-            "results": {name: run.model_dump() for name, run in runs.items()},
+            "universe": used.model_dump(),
+            "results": {
+                name: run.model_dump(exclude={"universe"}) for name, run in runs.items()
+            },
             "count": len(runs),
         }
     except Exception as exc:

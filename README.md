@@ -26,7 +26,7 @@ or provide financial advice. Market data can be delayed, incomplete, or wrong.
 | --- | --- |
 | Market data and technical analysis | Get quotes, historical prices, fundamentals, RSI, MACD, and observed support and resistance levels. |
 | Company data | Get options chains with estimated Greeks, earnings dates and estimates, news, financial statements, insider trades, SEC filings, and analyst ratings. |
-| Stock screening | Run bullish, bearish, and supply/demand screens over symbols you have loaded. |
+| Stock screening | Run bullish, bearish, and supply/demand screens over symbols you have loaded and the largest US stocks. |
 | Portfolio tracking | Record positions, calculate average cost and profit or loss, review risk, manage watchlists, and keep a trade journal. |
 | Optional backtesting and research | Test strategies on historical data, compare results, or research companies and sectors with source citations. |
 
@@ -184,9 +184,16 @@ trade is a local record and does not submit an order to a broker.
 | `screening_get_by_criteria` | Bullish results filtered by arbitrary criteria. |
 | `screening_run_screens` | Recompute one screen (or all three) and persist it (mutates). |
 
-Fetch price history for the symbols you want to screen, then run a screen.
-A quote lookup does not add a symbol to the screening universe. A new database
-has no default stock universe. See the [database setup guide](docs/runbooks/database-setup.md).
+`screening_run_screens` works on a new database. Its `universe` option picks
+the symbols to screen:
+
+- `combined` (the default): the symbols you have loaded, then the largest US
+  stocks from Yahoo's screener, up to `SCR_UNIVERSE_MAX` (200) in total.
+- `local`: only the symbols you have loaded.
+
+A price-history fetch loads a symbol; a quote lookup does not. The result says
+which universe was used and how many symbols came from each source. See the
+[database setup guide](docs/runbooks/database-setup.md#the-screening-universe).
 
 ### Portfolio tracking, watchlists, and trade journal
 
@@ -298,9 +305,15 @@ finviz. Neither source is an execution feed for placing orders.
 
 ### Why does stock screening return no results?
 
-A new database has no stock universe. Fetch price history for your chosen
-tickers, then call `screening_run_screens`. A quote request alone does not
-register a ticker for screening.
+The `screening_get_*` tools read stored results, and a new database has none.
+Call `screening_run_screens` first. With no options it screens the symbols you
+have loaded plus the largest US stocks, so it works on a new database with no
+API key. The first run fetches about 200 price histories and takes about 15
+seconds.
+
+If you ran it with `universe="local"`, it screens only the symbols you have
+loaded. Fetch price history for your tickers first. A quote request alone does
+not load a ticker for screening.
 
 ### Why are backtesting or research tools missing?
 

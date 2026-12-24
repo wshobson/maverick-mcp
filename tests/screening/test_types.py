@@ -9,6 +9,11 @@ from maverick.screening.types import (
     ScreeningResult,
     ScreenName,
     ScreenRun,
+    ScreenUniverse,
+)
+
+_UNIVERSE = ScreenUniverse(
+    requested="combined", used="combined", symbols_local=2, symbols_large_cap=198
 )
 
 
@@ -70,9 +75,11 @@ def test_screen_run_roundtrips_through_model_dump():
         symbols_failed=3,
         date_analyzed="2026-07-19",
         duration_seconds=3.42,
+        universe=_UNIVERSE,
     )
     data = run.model_dump()
     assert ScreenRun(**data) == run
+    assert data["universe"]["note"] is None
 
 
 def test_screen_run_rejects_unknown_screen_name():
@@ -84,6 +91,17 @@ def test_screen_run_rejects_unknown_screen_name():
             symbols_failed=3,
             date_analyzed="2026-07-19",
             duration_seconds=3.42,
+            universe=_UNIVERSE,
+        )
+
+
+def test_screen_universe_rejects_unknown_universe_name():
+    with pytest.raises(ValidationError):
+        ScreenUniverse(
+            requested="sp500",  # ty: ignore[invalid-argument-type]
+            used="local",
+            symbols_local=0,
+            symbols_large_cap=0,
         )
 
 

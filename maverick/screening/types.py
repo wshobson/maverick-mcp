@@ -5,6 +5,7 @@ from typing import Literal
 from pydantic import BaseModel
 
 ScreenName = Literal["bullish", "bearish", "supply_demand"]
+UniverseName = Literal["combined", "local"]
 
 
 class ScreeningResult(BaseModel):
@@ -26,6 +27,21 @@ class AllScreeningResults(BaseModel):
     date_analyzed: str | None = None
 
 
+class ScreenUniverse(BaseModel):
+    """The symbols one run screened, and where they came from.
+
+    `used` is "local" when a "combined" run could not add large caps: Yahoo's
+    screener gave none, or the user's own symbols fill the limit. `note` then
+    says why.
+    """
+
+    requested: UniverseName
+    used: UniverseName
+    symbols_local: int
+    symbols_large_cap: int
+    note: str | None = None
+
+
 class ScreenRun(BaseModel):
     screen: ScreenName
     symbols_screened: int
@@ -33,6 +49,7 @@ class ScreenRun(BaseModel):
     symbols_failed: int
     date_analyzed: str
     duration_seconds: float
+    universe: ScreenUniverse
 
 
 class ScreeningCriteria(BaseModel):

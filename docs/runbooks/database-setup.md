@@ -88,21 +88,53 @@ exists for either backend.
 Earlier versions of this project shipped a Tiingo-backed bulk loader that
 pre-seeded a fixed S&P 500 universe. That loader and its scripts were
 removed at the v1.0.0 cutover (see
-[`migrating-to-v1.md`](migrating-to-v1.md)). The current server has no
-pre-seeded universe:
+[`migrating-to-v1.md`](migrating-to-v1.md)). The current server stores no
+pre-seeded data:
 
 - Market data (quotes, price history, fundamentals) comes from `yfinance` on
   demand, with no API key required. Calling `market_data_get_price_history`
   or `market_data_get_price_history_batch` for a ticker registers that symbol
   in the local `md_stocks` table as a side effect. `market_data_get_quote`
   does not.
-- The screening domain (`screening_run_screens`) computes its Maverick
-  bullish/bearish/supply-demand screens over whatever symbols are already
-  known locally (the same `md_stocks` table). Fetch price history for the
-  tickers you care about before running a screen for meaningful coverage;
-  there is no S&P 500-wide default universe on a fresh install. With no
-  symbols known locally, `screening_run_screens` returns an error that says
-  to fetch price history first.
+
+## The Screening Universe
+
+`screening_run_screens` takes a `universe` option:
+
+- `combined` (the default) screens the symbols you have loaded, then the
+  largest US stocks, up to `SCR_UNIVERSE_MAX` (200) in total. Your own symbols
+  always come first, so large caps only fill the space that is left. It works
+  on a new database and needs no API key.
+- `local` screens only the symbols you have loaded.
+
+The large-cap list is not stored in the code. Each run asks Yahoo's screener
+for US stocks with a market value above $10 billion and an average daily
+volume above 1 million shares, largest first. Yahoo returns at most 250 stocks
+for one request, so a higher `SCR_UNIVERSE_MAX` adds at most 250 large caps.
+
+"Loaded" means you fetched the symbol's price history, directly or through a
+tool that needs it, such as a technical analysis. A screen also fetches history
+for the large caps it adds, and marks those rows in `md_stocks` with
+`auto_loaded`. A marked symbol is not one of your own, so `local` never
+includes it and it never takes a place from a symbol you loaded. The mark is
+removed the first time you fetch that symbol's history yourself. Every symbol
+stored before this column existed counts as yours.
+
+A class share spelled two ways is screened once. Yahoo's screener says
+`BRK-B`; if you loaded `BRK.B`, your spelling is kept.
+
+The result of `screening_run_screens` has a `universe` entry. It gives the
+universe you asked for, the one that was used, and how many symbols came from
+each source. If Yahoo's screener fails, a `combined` run screens your own
+symbols only, and `universe.note` says so. If you have no symbols either, the
+tool returns an error.
+
+The first `combined` run on a new database fetches about 200 price histories.
+It took 14 seconds in a test on 2026-12-24. A later run on a day with no
+trading reads stored bars and took 2 seconds. On a trading day every run
+fetches again, because the current day's bar is not final (see
+[Adjusted-history freshness](#adjusted-history-freshness)); that took 12
+seconds.
 
 ## Connecting A Client After Setup
 
@@ -119,9 +151,9 @@ make dev
 - Missing/empty database file: it is created on first tool call. Check the
   configured path and preserve a backup before changing an existing database.
   Do not delete a database to troubleshoot missing holdings.
-- Empty screening results: fetch price history for a few tickers via
-  `market_data_get_price_history`/`market_data_get_price_history_batch`
-  first, then call `screening_run_screens`.
+- Empty screening results: the `screening_get_*` tools read stored results.
+  Call `screening_run_screens` first. See
+  [The Screening Universe](#the-screening-universe).
 - Redis unavailable: leave Redis variables unset; the app falls back to
   in-memory/SQLite caching.
 - Carrying data forward from a pre-v1.0 install: see
@@ -187,7 +219,8 @@ or provider omissions. OHLCV alone does not distinguish those gaps from a
 partial response; the server preserves the earlier snapshot and reports the
 error.
 
-Two nullable columns, `history_refreshed_at` and `history_generation`, are added
-to `md_stocks` through the existing additive schema setup. Old bars and company
-metadata remain intact until a complete refresh succeeds. No portfolio,
-watchlist, or journal tables are rewritten by this change.
+Three nullable columns, `history_refreshed_at`, `history_generation`, and
+`auto_loaded`, are added to `md_stocks` through the existing additive schema
+setup. Old bars and company metadata remain intact until a complete refresh
+succeeds. No portfolio, watchlist, or journal tables are rewritten by this
+change.

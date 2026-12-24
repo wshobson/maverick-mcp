@@ -16,6 +16,7 @@ from maverick.platform.telemetry import get_logger
 from maverick.screening.config import ScreeningSettings, get_screening_settings
 from maverick.screening.data import (
     METADATA,
+    has_snapshot,
     read_by_criteria,
     read_latest_all,
     read_top,
@@ -28,6 +29,8 @@ from maverick.screening.types import (
     ScreeningResult,
     ScreenName,
     ScreenRun,
+    ScreenUniverse,
+    UniverseName,
 )
 
 logger = get_logger(__name__)
@@ -38,6 +41,7 @@ _SCREEN_FUNCS = {
     "supply_demand": score_supply_demand,
 }
 _ALL_SCREENS: tuple[ScreenName, ...] = ("bullish", "bearish", "supply_demand")
+_UNIVERSES: tuple[UniverseName, ...] = ("combined", "local")
 _HISTORY_CONCURRENCY = 4
 # The supply_demand rubric checks sma200 against its value 22 bars earlier,
 # which needs sma200's own 200-bar warmup plus 21 more rows -- 221 non-NaN
@@ -47,6 +51,22 @@ _HISTORY_CONCURRENCY = 4
 _HISTORY_WINDOW_DAYS = 400
 
 _ScreenFn = Callable[[str, pd.DataFrame, ScreeningSettings], ScreeningResult | None]
+
+
+def _one_spelling_per_stock(symbols: list[str]) -> list[str]:
+    """Keep the first spelling of each stock, in order.
+
+    Yahoo spells a class share with a dash (BRK-B) and people type a dot
+    (BRK.B); both are one stock, which must not be screened twice.
+    """
+    seen: set[str] = set()
+    unique: list[str] = []
+    for symbol in symbols:
+        key = symbol.replace(".", "-")
+        if key not in seen:
+            seen.add(key)
+            unique.append(symbol)
+    return unique
 
 
 def _score_frames(
@@ -105,8 +125,9 @@ class ScreeningService:
             self._schema_ready = True
 
     def _default_universe(self) -> list[str]:
+        """The symbols the user loaded, not the ones a screen loaded itself."""
         with read_only_session_scope(self._session_factory) as session:
-            return list_symbols(session)
+            return list_symbols(session, include_auto_loaded=False)
 
     def _clamp_limit(self, limit: int | None) -> int:
         resolved = limit if limit is not None else self._settings.default_limit
@@ -180,15 +201,72 @@ class ScreeningService:
 
         return await asyncio.to_thread(_read)
 
+    async def has_snapshot(self, screen: ScreenName | None = None) -> bool:
+        await self._ensure_schema()
+
+        def _read() -> bool:
+            with read_only_session_scope(self._session_factory) as session:
+                return has_snapshot(session, screen)
+
+        return await asyncio.to_thread(_read)
+
     # -- compute ------------------------------------------------------------
 
+    async def _resolve_universe(
+        self, requested: UniverseName
+    ) -> tuple[list[str], list[str], ScreenUniverse]:
+        """The user's own symbols, the large caps added to them, and a summary.
+
+        The user's symbols always come first, so the large caps only fill
+        what is left under `universe_max`. A large cap the user already
+        loaded counts as theirs.
+        """
+        cap = self._settings.universe_max
+        own = _one_spelling_per_stock(await asyncio.to_thread(self._universe_fn))[:cap]
+        large_caps: list[str] = []
+        used: UniverseName = "local"
+        note = None
+        if requested == "combined" and len(own) >= cap:
+            note = (
+                f"Your own symbols fill the limit of {cap} (SCR_UNIVERSE_MAX), "
+                "so no large caps were added."
+            )
+        elif requested == "combined":
+            try:
+                listed = await self._market_data.get_large_cap_symbols(cap)
+            except Exception:
+                logger.warning(
+                    "screening: Yahoo's stock screener failed, screening "
+                    "local symbols only",
+                    exc_info=True,
+                )
+                listed = []
+            if listed:
+                used = "combined"
+                large_caps = _one_spelling_per_stock([*own, *listed])[len(own) : cap]
+            else:
+                note = (
+                    "Yahoo's stock screener returned no symbols, so only your "
+                    "own loaded symbols were screened."
+                )
+        summary = ScreenUniverse(
+            requested=requested,
+            used=used,
+            symbols_local=len(own),
+            symbols_large_cap=len(large_caps),
+            note=note,
+        )
+        return own, large_caps, summary
+
     async def _fetch_universe(
-        self, symbols: list[str]
+        self, symbols: list[str], auto_loaded: frozenset[str] = frozenset()
     ) -> tuple[dict[str, pd.DataFrame], int]:
         """Fetch each symbol's price history exactly once.
 
         Returns the frames keyed by symbol (only symbols whose fetch
-        succeeded) and the count of symbols whose fetch failed.
+        succeeded) and the count of symbols whose fetch failed. Symbols in
+        `auto_loaded` are fetched as automatic loads, so storing them does
+        not add them to the user's own symbols.
         """
         semaphore = asyncio.Semaphore(_HISTORY_CONCURRENCY)
         today = date.today()
@@ -198,7 +276,10 @@ class ScreeningService:
             async with semaphore:
                 try:
                     frame = await self._market_data.get_price_history(
-                        symbol, history_start, None
+                        symbol,
+                        history_start,
+                        None,
+                        auto_loaded=symbol in auto_loaded,
                     )
                 except Exception:
                     logger.warning(
@@ -215,7 +296,7 @@ class ScreeningService:
         return frames, failed
 
     async def _run_sweep(
-        self, screens: tuple[ScreenName, ...]
+        self, screens: tuple[ScreenName, ...], universe: UniverseName
     ) -> dict[ScreenName, ScreenRun]:
         """One universe fetch, then every screen in `screens` scores each frame.
 
@@ -225,13 +306,15 @@ class ScreeningService:
         (via `replace_screen_snapshot`) but against the same shared
         successful-fetch count -- see `_persist_if_safe`.
         """
+        if universe not in _UNIVERSES:
+            raise ValueError(f"Unknown universe: {universe!r}")
         await self._ensure_schema()
         start_time = perf_counter()
 
-        symbols = await asyncio.to_thread(self._universe_fn)
-        symbols = symbols[: self._settings.universe_max]
+        own, large_caps, summary = await self._resolve_universe(universe)
+        symbols = [*own, *large_caps]
 
-        frames, failed = await self._fetch_universe(symbols)
+        frames, failed = await self._fetch_universe(symbols, frozenset(large_caps))
         date_analyzed = date.today().isoformat()
 
         runs: dict[ScreenName, ScreenRun] = {}
@@ -249,6 +332,7 @@ class ScreeningService:
                 symbols_failed=failed,
                 date_analyzed=date_analyzed,
                 duration_seconds=perf_counter() - start_time,
+                universe=summary,
             )
         return runs
 
@@ -281,11 +365,15 @@ class ScreeningService:
 
         await asyncio.to_thread(_persist)
 
-    async def run_screen(self, screen: ScreenName) -> ScreenRun:
+    async def run_screen(
+        self, screen: ScreenName, universe: UniverseName = "combined"
+    ) -> ScreenRun:
         if screen not in _SCREEN_FUNCS:
             raise ValueError(f"Unknown screen: {screen!r}")
-        runs = await self._run_sweep((screen,))
+        runs = await self._run_sweep((screen,), universe)
         return runs[screen]
 
-    async def run_all_screens(self) -> dict[ScreenName, ScreenRun]:
-        return await self._run_sweep(_ALL_SCREENS)
+    async def run_all_screens(
+        self, universe: UniverseName = "combined"
+    ) -> dict[ScreenName, ScreenRun]:
+        return await self._run_sweep(_ALL_SCREENS, universe)

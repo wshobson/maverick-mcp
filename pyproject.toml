@@ -219,7 +219,7 @@ layers = [
     "maverick.market_data.service_options",
     "maverick.market_data.service_company",
     "maverick.market_data.fetchers_company",
-    "maverick.market_data.data | maverick.market_data.fetchers | maverick.market_data.greeks",
+    "maverick.market_data.data | maverick.market_data.fetchers | maverick.market_data.greeks | maverick.market_data.calendars",
     "maverick.market_data.config",
     "maverick.market_data.types | maverick.market_data.types_company",
 ]

@@ -311,7 +311,7 @@ async def market_checks(c: Checks, client: Any, state: Path) -> None:
         "screens-empty-universe",
         "screening_run_screens",
         status="error",
-        expected="Fresh database explains fetching history first",
+        expected="Fresh database with no large-cap list explains fetching history",
         check=lambda p: "price history" in p["error"],
     )
     await c.call(
@@ -319,6 +319,37 @@ async def market_checks(c: Checks, client: Any, state: Path) -> None:
         "screens-empty-get",
         "screening_get_all",
         expected="No stored screening rows",
+    )
+    fixture_control(state, large_caps=["MEGA", "GIANT", "BRK-B"])
+    await c.call(
+        client,
+        "screens-fresh-combined",
+        "screening_run_screens",
+        expected="Fresh database screens the large-cap list",
+        check=lambda p: (
+            p["universe"]
+            == {
+                "requested": "combined",
+                "used": "combined",
+                "symbols_local": 0,
+                "symbols_large_cap": 3,
+                "note": None,
+            }
+            and all(
+                r["symbols_screened"] == 3 and r["symbols_failed"] == 0
+                for r in p["results"].values()
+            )
+        ),
+    )
+    fixture_control(state)
+    await c.call(
+        client,
+        "screens-local-after-combined",
+        "screening_run_screens",
+        {"universe": "local"},
+        status="error",
+        expected="Large caps a screen loaded are not the user's local symbols",
+        check=lambda p: "price history" in p["error"],
     )
     args = {"ticker": "aapl", "start_date": "2023-01-01", "end_date": "2026-09-30"}
     history = await c.call(

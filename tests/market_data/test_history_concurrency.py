@@ -27,6 +27,7 @@ from maverick.market_data.data import (
     MD_STOCKS,
     METADATA,
     get_or_create_stock,
+    list_symbols,
     write_price_bars,
 )
 from maverick.platform.config import DatabaseSettings
@@ -281,9 +282,13 @@ async def test_legacy_schema_adds_only_nullable_history_metadata(engines):
         "company_name",
         "history_refreshed_at",
         "history_generation",
+        "auto_loaded",
     }
     assert columns["history_refreshed_at"]["nullable"]
     assert columns["history_generation"]["nullable"]
+    assert columns["auto_loaded"]["nullable"]
+    # A symbol stored before the column existed is the user's.
+    assert _user_symbols(engine) == ["AAPL"]
     assert freshness(engine) is None
     assert instance._read_range("AAPL", DAYS[0], DAYS[0]).Close.tolist() == [100]
     assert (
@@ -292,3 +297,27 @@ async def test_legacy_schema_adds_only_nullable_history_metadata(engines):
     with engine.connect() as connection:
         assert connection.execute(select(sentinel.c.value)).scalar_one() == "untouched"
         assert connection.execute(select(stocks.c.company_name)).scalar_one() == "Kept"
+
+
+def _user_symbols(engine) -> list[str]:
+    with session_scope(sessionmaker(engine)) as session:
+        return list_symbols(session, include_auto_loaded=False)
+
+
+async def test_auto_loaded_symbol_becomes_the_users_once_they_fetch_it(engines):
+    engine = engines[0]
+    provider = AsyncMock()
+    provider.history.return_value = bars(DAYS[:2], 100)
+    instance = service(engine, provider, [datetime(2026, 7, 18, 12, tzinfo=UTC)])
+
+    await instance.get_price_history("MINE", DAYS[0], DAYS[1])
+    await instance.get_price_history("AUTO", DAYS[0], DAYS[1], auto_loaded=True)
+    # An automatic load of a symbol the user already has changes nothing.
+    await instance.get_price_history("MINE", DAYS[0], DAYS[1], auto_loaded=True)
+    assert _user_symbols(engine) == ["MINE"]
+
+    # Served from the stored bars, with no provider call, and still claimed.
+    fetches = provider.history.await_count
+    await instance.get_price_history("AUTO", DAYS[0], DAYS[1])
+    assert provider.history.await_count == fetches
+    assert _user_symbols(engine) == ["AUTO", "MINE"]

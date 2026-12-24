@@ -5,10 +5,9 @@ One line per item. Remove the line in the same change that removes the debt.
 | Item | Where | Phase to fix |
 | --- | --- | --- |
 | Multiprocess portfolio regression intermittently misses its 15-second readiness deadline; diagnostic reproductions remained in MCP/Pydantic imports, while the original test discards queued initialization errors on barrier failure. Underlying import slowness remains unproven; see `docs/testing/mcp-e2e-2026-10-04.md` | `tests/portfolio/test_service_concurrency.py` | test robustness |
-| Daily-history validation has calendars for US stocks and `.L`, `.T`, `.TO`, `.AX`, `.HK`, `.DE` only; other exchange suffixes need verified mappings before history and dependent tools can accept them | `maverick/market_data/service.py` | market data |
+| Daily-history validation has calendars for US stocks and `.L`, `.T`, `.TO`, `.AX`, `.HK`, `.DE` only; other exchange suffixes need verified mappings before history and dependent tools can accept them | `maverick/market_data/calendars.py` | market data |
 | MCP Apps chart rendering | `maverick/` | deferred |
 | Tasks extension for long-running backtests | `maverick/backtesting/` | deferred |
 | Macro (FRED) port deferred; zero live consumers today; no macro domain exists yet | not ported | macro port |
 | screening change-history (legacy pipeline) not ported; revisit if wanted | `maverick/screening/` | deferred |
-| On a fresh install the screener has no universe until price history has been fetched for each ticker (eval q07); `screening_run_screens` now returns an error that explains how to add symbols, and a built-in default universe is an open product decision | `maverick/screening/` | screening |
 | Stopping the server while Finviz is blocking requests can take up to a minute: a timed-out movers lookup leaves its thread in finvizfinance's retry loop, and shutdown waits for that thread | `maverick/market_data/fetchers.py` | market data |

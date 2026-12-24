@@ -7,7 +7,7 @@ qualifying counts below are known ground truth, not guesses.
 """
 
 import threading
-from datetime import date
+from datetime import date, timedelta
 
 import numpy as np
 import pandas as pd
@@ -16,7 +16,10 @@ from sqlalchemy.orm import sessionmaker
 
 import maverick.market_data.data as md_data
 import maverick.screening.service as screening_service
-from maverick.platform.config import DatabaseSettings
+from maverick.market_data.fetchers import MoverFetcher, YFinanceFetcher
+from maverick.market_data.service import MarketDataService
+from maverick.platform.cache import Cache
+from maverick.platform.config import CacheSettings, DatabaseSettings
 from maverick.platform.db import (
     create_engine_from_settings,
     ensure_schema,
@@ -25,7 +28,11 @@ from maverick.platform.db import (
 from maverick.screening.config import ScreeningSettings
 from maverick.screening.data import METADATA, replace_screen_snapshot
 from maverick.screening.service import ScreeningService
-from maverick.screening.types import ScreeningCriteria, ScreeningResult
+from maverick.screening.types import (
+    ScreeningCriteria,
+    ScreeningResult,
+    ScreenUniverse,
+)
 
 
 def _engine(tmp_path):
@@ -124,18 +131,41 @@ def _short_frame() -> pd.DataFrame:
 class StubMarketData:
     """Async fake matching `MarketDataService.get_price_history`'s surface."""
 
-    def __init__(self, frames: dict[str, pd.DataFrame], errors: set[str] | None = None):
+    def __init__(
+        self,
+        frames: dict[str, pd.DataFrame],
+        errors: set[str] | None = None,
+        large_caps: list[str] | None = None,
+        large_caps_error: Exception | None = None,
+    ):
         self._frames = frames
         self._errors = errors or set()
+        self._large_caps = large_caps or []
+        self._large_caps_error = large_caps_error
         self.calls: list[tuple[str, date | None, date | None]] = []
+        self.auto_loaded: set[str] = set()
+        self.large_cap_limits: list[int] = []
 
     async def get_price_history(
-        self, symbol: str, start: date | None, end: date | None
+        self,
+        symbol: str,
+        start: date | None,
+        end: date | None,
+        *,
+        auto_loaded: bool = False,
     ) -> pd.DataFrame:
         self.calls.append((symbol, start, end))
+        if auto_loaded:
+            self.auto_loaded.add(symbol)
         if symbol in self._errors:
             raise RuntimeError(f"fetch failed for {symbol}")
         return self._frames[symbol]
+
+    async def get_large_cap_symbols(self, limit: int) -> list[str]:
+        self.large_cap_limits.append(limit)
+        if self._large_caps_error is not None:
+            raise self._large_caps_error
+        return list(self._large_caps)
 
 
 _UNIVERSE = ["BULL", "BEAR", "SHORT", "ERR"]
@@ -491,3 +521,252 @@ async def test_default_universe_fn_reads_market_data_symbols(tmp_path):
 
     assert run.symbols_screened == 1
     assert market_data.calls[0][0] == "ZZZZ"
+
+
+# ---------------------------------------------------------------------------
+# universe: the user's own symbols first, then the largest US stocks
+# ---------------------------------------------------------------------------
+
+
+def _short_frames(*symbols: str) -> dict[str, pd.DataFrame]:
+    return {symbol: _short_frame() for symbol in symbols}
+
+
+async def test_combined_universe_screens_large_caps_on_an_empty_database(tmp_path):
+    market_data = StubMarketData(
+        frames={
+            "AAPL": _bullish_frame(),
+            "MSFT": _bearish_frame(),
+            "NVDA": _short_frame(),
+        },
+        large_caps=["AAPL", "MSFT", "NVDA"],
+    )
+    service = _service(tmp_path, market_data=market_data, universe=[])
+
+    runs = await service.run_all_screens()
+
+    for run in runs.values():
+        assert run.symbols_screened == 3
+        assert run.universe == ScreenUniverse(
+            requested="combined",
+            used="combined",
+            symbols_local=0,
+            symbols_large_cap=3,
+        )
+    assert market_data.auto_loaded == {"AAPL", "MSFT", "NVDA"}
+    assert [r.symbol for r in await service.get_bullish()] == ["AAPL"]
+    assert [r.symbol for r in await service.get_bearish()] == ["MSFT"]
+
+
+async def test_combined_universe_puts_own_symbols_first_and_caps_the_total(tmp_path):
+    large_caps = ["AAPL", "MSFT", "NVDA", "AMZN"]
+    market_data = StubMarketData(
+        frames=_short_frames("ZETA", "YARN", *large_caps), large_caps=large_caps
+    )
+    service = _service(
+        tmp_path,
+        market_data=market_data,
+        universe=["YARN", "ZETA"],
+        settings=ScreeningSettings(universe_max=4),
+    )
+
+    run = await service.run_screen("bullish")
+
+    assert sorted(call[0] for call in market_data.calls) == [
+        "AAPL",
+        "MSFT",
+        "YARN",
+        "ZETA",
+    ]
+    assert run.symbols_screened == 4
+    assert run.universe.symbols_local == 2
+    assert run.universe.symbols_large_cap == 2
+    assert run.universe.note is None
+    # Only the symbols the screen added itself are loaded as automatic.
+    assert market_data.auto_loaded == {"AAPL", "MSFT"}
+    assert market_data.large_cap_limits == [4]
+
+
+async def test_own_symbols_that_fill_the_cap_leave_no_room_for_large_caps(tmp_path):
+    market_data = StubMarketData(
+        frames=_short_frames("AAA", "BBB", "CCC"), large_caps=["AAPL"]
+    )
+    service = _service(
+        tmp_path,
+        market_data=market_data,
+        universe=["AAA", "BBB", "CCC"],
+        settings=ScreeningSettings(universe_max=2),
+    )
+
+    run = await service.run_screen("bullish")
+
+    assert {call[0] for call in market_data.calls} == {"AAA", "BBB"}
+    assert market_data.large_cap_limits == []
+    assert run.universe.used == "local"
+    assert run.universe.symbols_local == 2
+    assert run.universe.symbols_large_cap == 0
+    assert run.universe.note is not None
+    assert "SCR_UNIVERSE_MAX" in run.universe.note
+
+
+async def test_large_cap_the_user_already_loaded_counts_as_their_own(tmp_path):
+    market_data = StubMarketData(
+        frames=_short_frames("AAPL", "MSFT"), large_caps=["AAPL", "MSFT"]
+    )
+    service = _service(tmp_path, market_data=market_data, universe=["MSFT"])
+
+    run = await service.run_screen("bullish")
+
+    assert [call[0] for call in market_data.calls].count("MSFT") == 1
+    assert run.universe.symbols_local == 1
+    assert run.universe.symbols_large_cap == 1
+    assert market_data.auto_loaded == {"AAPL"}
+
+
+async def test_class_share_spelled_two_ways_is_screened_once(tmp_path):
+    """Yahoo's screener says BRK-B; the user may have loaded BRK.B."""
+    market_data = StubMarketData(
+        frames=_short_frames("BRK.B", "AAPL"), large_caps=["BRK-B", "AAPL"]
+    )
+    service = _service(tmp_path, market_data=market_data, universe=["BRK.B"])
+
+    run = await service.run_screen("bullish")
+
+    assert sorted(call[0] for call in market_data.calls) == ["AAPL", "BRK.B"]
+    assert run.symbols_screened == 2
+    assert run.universe.symbols_local == 1
+    assert run.universe.symbols_large_cap == 1
+
+
+async def test_local_universe_never_asks_yahoo(tmp_path):
+    market_data = StubMarketData(
+        frames=_short_frames("ZETA", "AAPL"), large_caps=["AAPL"]
+    )
+    service = _service(tmp_path, market_data=market_data, universe=["ZETA"])
+
+    runs = await service.run_all_screens(universe="local")
+
+    assert market_data.large_cap_limits == []
+    assert [call[0] for call in market_data.calls] == ["ZETA"]
+    assert runs["bullish"].universe == ScreenUniverse(
+        requested="local", used="local", symbols_local=1, symbols_large_cap=0
+    )
+
+
+@pytest.mark.parametrize("error", [RuntimeError("screener down"), None])
+async def test_failed_yahoo_screen_falls_back_to_own_symbols_and_says_so(
+    tmp_path, error, caplog
+):
+    """A raised error and an empty list both mean Yahoo gave us nothing."""
+    market_data = StubMarketData(
+        frames=_short_frames("ZETA"), large_caps=[], large_caps_error=error
+    )
+    service = _service(tmp_path, market_data=market_data, universe=["ZETA"])
+
+    with caplog.at_level("WARNING"):
+        run = await service.run_screen("bullish")
+
+    assert [call[0] for call in market_data.calls] == ["ZETA"]
+    assert run.symbols_screened == 1
+    assert run.universe.requested == "combined"
+    assert run.universe.used == "local"
+    assert run.universe.symbols_large_cap == 0
+    assert run.universe.note is not None
+    assert "Yahoo" in run.universe.note
+    if error is not None:
+        assert any("screener down" in str(r.exc_info) for r in caplog.records)
+
+
+async def test_failed_yahoo_screen_with_no_own_symbols_screens_nothing(tmp_path):
+    market_data = StubMarketData(
+        frames={}, large_caps_error=RuntimeError("screener down")
+    )
+    service = _service(tmp_path, market_data=market_data, universe=[])
+
+    run = await service.run_screen("bullish")
+
+    assert run.symbols_screened == 0
+    assert run.universe.used == "local"
+    assert run.universe.note is not None
+
+
+async def test_unknown_universe_raises_value_error(tmp_path):
+    market_data = _market_data()
+    service = _service(tmp_path, market_data=market_data)
+
+    with pytest.raises(ValueError, match="sp500"):
+        await service.run_screen("bullish", universe="sp500")  # ty: ignore[invalid-argument-type]  # bad input on purpose
+    with pytest.raises(ValueError, match="sp500"):
+        await service.run_all_screens(universe="sp500")  # ty: ignore[invalid-argument-type]  # bad input on purpose
+    assert market_data.calls == []
+
+
+async def test_large_caps_a_screen_loaded_never_become_the_local_universe(tmp_path):
+    """The trap: fetching history registers a symbol in `md_stocks`, so the
+    large caps one combined run loads must not look like the user's own on
+    the next run. Uses the real `MarketDataService` over SQLite, with a fake
+    Yahoo behind it."""
+    engine = _engine(tmp_path)
+
+    def fake_history(symbol, start, end, interval="1d"):
+        days = pd.date_range(start, end - timedelta(days=1), freq="B", name="Date")
+        return pd.DataFrame(
+            {"Open": 10.0, "High": 11.0, "Low": 9.0, "Close": 10.0, "Volume": 1000},
+            index=days,
+        )
+
+    market_data = MarketDataService(
+        engine,
+        Cache(settings=CacheSettings(sqlite_path=str(tmp_path / "cache.db"))),
+        YFinanceFetcher(
+            history_fn=fake_history,
+            large_caps_fn=lambda limit: ["AAPL", "MSFT", "NVDA"],
+        ),
+        MoverFetcher(),
+        calendar=lambda start, end: [
+            day.date() for day in pd.date_range(start, end, freq="B")
+        ],
+    )
+    service = ScreeningService(
+        engine, market_data, settings=ScreeningSettings(universe_max=3)
+    )
+    await market_data.get_price_history("ZETA", None, None)
+
+    first = await service.run_screen("bullish")
+    assert first.symbols_failed == 0
+    assert (first.universe.symbols_local, first.universe.symbols_large_cap) == (1, 2)
+
+    # `local` still means the one symbol the user loaded.
+    local = await service.run_screen("bullish", universe="local")
+    assert local.symbols_screened == 1
+
+    # A symbol the user adds later is not cut off by the cap: it takes a
+    # large cap's place.
+    await market_data.get_price_history("YARN", None, None)
+    second = await service.run_screen("bullish")
+    assert second.symbols_screened == 3
+    assert (second.universe.symbols_local, second.universe.symbols_large_cap) == (2, 1)
+
+    # Once the user fetches a large cap themselves, it is theirs.
+    await market_data.get_price_history("AAPL", None, None)
+    local = await service.run_screen("bullish", universe="local")
+    assert local.symbols_screened == 3
+    assert local.universe.symbols_local == 3
+
+
+# ---------------------------------------------------------------------------
+# has_snapshot
+# ---------------------------------------------------------------------------
+
+
+async def test_has_snapshot_is_false_until_a_run_stores_rows(tmp_path):
+    service = _service(tmp_path)
+
+    assert not await service.has_snapshot()
+    assert not await service.has_snapshot("bullish")
+
+    await service.run_screen("bullish")
+
+    assert await service.has_snapshot()
+    assert await service.has_snapshot("bullish")
+    assert not await service.has_snapshot("bearish")
