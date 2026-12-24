@@ -55,6 +55,28 @@ is deliberate for a personal-use tool (see `AGENTS.md`) -- so anyone who can
 reach the port can call every tool, including the ones that write to your
 portfolio and trade journal.
 
+### Docker Compose
+
+`make docker-up` starts the server with PostgreSQL and Redis. All three ports
+(8003, 5432, and 6379) are published on `127.0.0.1`, so the endpoint is
+`http://localhost:8003/mcp` and other machines cannot connect.
+
+To open the server to your LAN on purpose, put this in
+`docker-compose.override.yml`:
+
+```yaml
+services:
+  backend:
+    ports: !override
+      - "8003:8000"
+```
+
+`!override` needs Docker Compose 2.24.4 or later. Without it, Compose adds the
+new port to the existing one, and the two conflict. The warning above applies
+here too, and a host firewall such as `ufw` does not block ports that Docker
+publishes. Keep the other two on `127.0.0.1`: PostgreSQL uses a default
+password, and Redis has none.
+
 ## Client Support At A Glance
 
 | Client | STDIO | HTTP | Config location |
