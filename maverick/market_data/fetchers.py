@@ -76,7 +76,9 @@ def _default_download_fn(
 ) -> dict[str, pd.DataFrame]:
     import yfinance as yf
 
-    raw = yf.download(symbols, period=period, group_by="ticker", threads=True)
+    raw = yf.download(
+        symbols, period=period, group_by="ticker", threads=True, progress=False
+    )
     if len(symbols) == 1:
         return {symbols[0]: raw}
     return {
