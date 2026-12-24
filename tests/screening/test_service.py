@@ -697,6 +697,36 @@ async def test_class_share_spelled_two_ways_is_screened_once(tmp_path):
     assert run.universe.symbols_large_cap == 1
 
 
+@pytest.mark.parametrize(
+    ("universe", "large_caps_note"),
+    [
+        ("local", ""),
+        (
+            "combined",
+            " Your own symbols fill the limit of 2 (SCR_UNIVERSE_MAX), so no large "
+            "caps were added.",
+        ),
+    ],
+)
+async def test_own_symbols_past_the_cap_are_reported(
+    tmp_path, universe, large_caps_note
+):
+    service = _service(
+        tmp_path,
+        market_data=StubMarketData(frames=_short_frames("AAA", "BBB")),
+        universe=["AAA", "BBB", "CCC", "DDD", "EEE"],
+        settings=ScreeningSettings(universe_max=2),
+    )
+
+    run = await service.run_screen("bullish", universe)
+
+    assert run.universe.symbols_local == 2
+    assert run.universe.note == (
+        "You have loaded 5 symbols, and one run screens at most 2 "
+        "(SCR_UNIVERSE_MAX). The last 3 by name were left out." + large_caps_note
+    )
+
+
 async def test_local_universe_never_asks_yahoo(tmp_path):
     market_data = StubMarketData(
         frames=_short_frames("ZETA", "AAPL"), large_caps=["AAPL"]

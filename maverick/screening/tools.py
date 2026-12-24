@@ -327,7 +327,8 @@ async def screening_run_screens(
             up to 200 in total. If no large stock can be added, for example
             because that screener fails, only your tickers are used and
             `universe.note` says why. "local" is only tickers you have loaded,
-            for example with market_data_get_price_history, up to 200.
+            for example with market_data_get_price_history. If you have loaded
+            more than 200, the note says how many were left out.
     """
     try:
         service = _require_service()

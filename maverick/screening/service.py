@@ -226,10 +226,12 @@ class ScreeningService:
         loaded counts as theirs.
         """
         cap = self._settings.universe_max
-        own = _one_spelling_per_stock(await asyncio.to_thread(self._universe_fn))[:cap]
+        loaded = _one_spelling_per_stock(await asyncio.to_thread(self._universe_fn))
+        own = loaded[:cap]
         large_caps: list[str] = []
         used: UniverseName = "local"
         note = None
+        left_out = len(loaded) - len(own)
         if requested == "combined" and len(own) >= cap:
             note = (
                 f"Your own symbols fill the limit of {cap} (SCR_UNIVERSE_MAX), "
@@ -260,6 +262,12 @@ class ScreeningService:
                     f"Yahoo's stock screener {what_happened}, so only your own "
                     "loaded symbols were screened."
                 )
+        if left_out:
+            dropped = (
+                f"You have loaded {len(loaded)} symbols, and one run screens at most "
+                f"{cap} (SCR_UNIVERSE_MAX). The last {left_out} by name were left out."
+            )
+            note = f"{dropped} {note}" if note else dropped
         summary = ScreenUniverse(
             requested=requested,
             used=used,

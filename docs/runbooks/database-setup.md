@@ -128,7 +128,9 @@ universe you asked for, the one that was used, and how many symbols came from
 each source. A `combined` run that adds no large caps screens your own symbols
 only, and `universe.note` says why: Yahoo's screener failed or returned
 nothing, you had loaded all of its stocks already, or your own symbols fill the
-limit. If you have no symbols either, the tool returns an error.
+limit. If you have loaded more symbols than `SCR_UNIVERSE_MAX`, either kind of
+run screens the first ones by name, and the note says how many were left out. If
+you have no symbols either, the tool returns an error.
 
 The first `combined` run on a new database fetches about 200 price histories.
 It took 14 seconds in a test on 2026-12-24. A later run on a day with no

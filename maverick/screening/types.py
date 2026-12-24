@@ -39,7 +39,8 @@ class ScreenUniverse(BaseModel):
 
     `used` is "local" when a "combined" run added no large caps: Yahoo's
     screener failed or gave none, the user had loaded them all already, or the
-    user's own symbols fill the limit. `note` then says why.
+    user's own symbols fill the limit. `note` then says why. It also says when
+    the user has loaded more symbols than one run screens.
     """
 
     requested: UniverseName
