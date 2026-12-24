@@ -25,6 +25,7 @@ or provide financial advice. Market data can be delayed, incomplete, or wrong.
 | Area | What you can do |
 | --- | --- |
 | Market data and technical analysis | Get quotes, historical prices, fundamentals, RSI, MACD, and observed support and resistance levels. |
+| Company data | Get options chains with estimated Greeks, earnings dates and estimates, news, financial statements, insider trades, SEC filings, and analyst ratings. |
 | Stock screening | Run bullish, bearish, and supply/demand screens over symbols you have loaded. |
 | Portfolio tracking | Record positions, calculate average cost and profit or loss, review risk, manage watchlists, and keep a trade journal. |
 | Optional backtesting and research | Test strategies on historical data, compare results, or research companies and sectors with source citations. |
@@ -151,7 +152,14 @@ trade is a local record and does not submit an order to a broker.
 | `market_data_get_price_history` | OHLCV price history for a ticker, stored locally and refreshed on access. |
 | `market_data_get_price_history_batch` | Price history for multiple tickers at once. |
 | `market_data_get_quote` | A single quote, cached briefly. Returns an error when Yahoo has no price for the ticker (delisted or unknown). |
-| `market_data_get_stock_fundamentals` | Valuation, financials, and trading stats. |
+| `market_data_get_stock_fundamentals` | Valuation, financials, trading stats, and dividends. |
+| `market_data_get_options_chain` | Option contracts nearest the current price for one expiration. Delta, gamma, theta, and vega are Black-Scholes estimates, not exchange data. |
+| `market_data_get_earnings` | Next earnings date, EPS and revenue estimates, and past results with surprise percent. |
+| `market_data_get_news` | Recent headlines with publisher, time, link, and a short summary when available. |
+| `market_data_get_financial_statements` | Income statement, balance sheet, or cash flow, annual or quarterly. Returns key rows by default, or every row on request. |
+| `market_data_get_insider_trades` | Share transactions by directors and officers. |
+| `market_data_get_sec_filings` | Recent filings with links. Yahoo's list leaves out Forms 3, 4, and 144, so each result also links to SEC EDGAR. |
+| `market_data_get_analyst_ratings` | Price targets, and buy, hold, and sell counts by month. |
 | `market_data_get_market_overview` | Indices, sector performance, top movers, and volatility. |
 | `market_data_get_chart_links` | Static external chart links for a ticker. |
 | `market_data_clear_market_cache` | Clear cached quotes (mutates cache state). |

@@ -122,7 +122,8 @@ class YFinanceFetcher:
         """The resolved sync batch-download callable (real yfinance, or an injected fake)."""
         return self._download_fn
 
-    async def _call(self, fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+    async def call(self, fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+        """Run the sync `fn` in a thread, with retries, behind the shared breaker."""
         breaker = get_breaker(self._breaker_name, self._http_settings)
 
         async def _attempt() -> Any:
@@ -142,23 +143,24 @@ class YFinanceFetcher:
     async def history(
         self, symbol: str, start: Any, end: Any, interval: str = "1d"
     ) -> pd.DataFrame:
-        frame = await self._call(self._history_fn, symbol, start, end, interval)
+        frame = await self.call(self._history_fn, symbol, start, end, interval)
         alias = _class_share_alias(symbol)
         if alias is not None and frame.empty:
-            frame = await self._call(self._history_fn, alias, start, end, interval)
+            frame = await self.call(self._history_fn, alias, start, end, interval)
         return _strip_tz(frame)
 
     async def batch_history(
         self, symbols: list[str], period: str = "1d"
     ) -> dict[str, pd.DataFrame]:
-        frames = await self._call(self._download_fn, symbols, period)
+        frames = await self.call(self._download_fn, symbols, period)
         return {symbol: _strip_tz(frame) for symbol, frame in frames.items()}
 
-    async def info(self, symbol: str) -> dict[str, Any]:
-        info = await self._call(self._info_fn, symbol)
+    async def info(self, symbol: str, info_fn: InfoFn | None = None) -> dict[str, Any]:
+        read = info_fn or self._info_fn
+        info = await self.call(read, symbol)
         alias = _class_share_alias(symbol)
         if alias is not None and info_price(info) is None:
-            retried = await self._call(self._info_fn, alias)
+            retried = await self.call(read, alias)
             if info_price(retried) is not None:
                 return retried
         return info

@@ -130,7 +130,7 @@ async def inventory(client: Any, evidence: Evidence, count: int) -> None:
     result = await client.request("tools-list", "list_tools")
     names = sorted(tool.name for tool in result.tools)
     evidence.check("tool count", len(names), count)
-    if count == 39:
+    if count == 46:
         evidence.check(
             "optional tools absent",
             any(name.startswith(("research_", "backtesting_")) for name in names),
@@ -303,7 +303,7 @@ async def wheel_checks(python: Path, state: Path, evidence: Evidence) -> None:
             launcher=launcher,
         ) as server:
             async with server.connect(f"wheel-{transport}-writer") as client:
-                await inventory(client, evidence, 39)
+                await inventory(client, evidence, 46)
                 saved = await create_state(client, evidence, f"wheel-{transport}")
         async with server_process(
             transport,
@@ -313,7 +313,7 @@ async def wheel_checks(python: Path, state: Path, evidence: Evidence) -> None:
             launcher=launcher,
         ) as server:
             async with server.connect(f"wheel-{transport}-reader") as client:
-                await inventory(client, evidence, 39)
+                await inventory(client, evidence, 46)
                 await verify_state(client, evidence, saved)
         for suffix in ("", "-restart"):
             stderr = (
@@ -392,7 +392,7 @@ async def docker_checks(image: str, evidence: Evidence) -> None:
                 evidence.path,
                 label=f"docker-generation-{generation}",
             ) as client:
-                await inventory(client, evidence, 54)
+                await inventory(client, evidence, 61)
                 if generation == 1:
                     saved = await create_state(client, evidence, "docker-delivery")
                 else:
@@ -618,7 +618,7 @@ async def services_checks(python: Path, state: Path, evidence: Evidence) -> None
             env_overrides=env,
         ) as server:
             async with server.connect("services-reader") as client:
-                await inventory(client, evidence, 39)
+                await inventory(client, evidence, 46)
                 await verify_state(client, evidence, saved)
                 quote = await call(
                     client,

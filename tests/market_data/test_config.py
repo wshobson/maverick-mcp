@@ -72,3 +72,18 @@ def test_singleton_and_reset(monkeypatch):
     assert get_market_data_settings() is a
     reset_market_data_settings()
     assert get_market_data_settings() is not a
+
+
+def test_company_data_lifetimes(monkeypatch):
+    names = ("MD_OPTIONS_TTL_SECONDS", "MD_NEWS_TTL_SECONDS", "MD_COMPANY_TTL_SECONDS")
+    for name in names:
+        monkeypatch.delenv(name, raising=False)
+    s = MarketDataSettings()
+    assert (s.options_ttl_seconds, s.news_ttl_seconds) == (60, 300)
+    assert s.company_ttl_seconds == 21600
+
+    for name in names:
+        monkeypatch.setenv(name, "7")
+    s = MarketDataSettings()
+    assert (s.options_ttl_seconds, s.news_ttl_seconds) == (7, 7)
+    assert s.company_ttl_seconds == 7

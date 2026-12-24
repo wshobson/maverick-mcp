@@ -7,6 +7,7 @@ from typing import Any
 import pandas as pd
 from fastmcp import FastMCP
 
+from maverick.market_data import tools_company
 from maverick.market_data.service import MarketDataService
 
 _READ_ONLY_ANNOTATIONS = {"read_only_hint": True}
@@ -28,6 +29,7 @@ def configure(service: MarketDataService) -> None:
     """
     global _service
     _service = service
+    tools_company.configure(service)
 
 
 def _require_service() -> MarketDataService:
@@ -189,7 +191,7 @@ _READ_ONLY_TOOLS = (
 
 
 def register(mcp: FastMCP) -> None:
-    """Register all seven market-data tools on `mcp` with honest annotations."""
+    """Register every market-data tool on `mcp` with honest annotations."""
     for fn in _READ_ONLY_TOOLS:
         mcp.tool(name=f"market_data_{fn.__name__}", annotations=_READ_ONLY_ANNOTATIONS)(
             fn
@@ -198,3 +200,4 @@ def register(mcp: FastMCP) -> None:
         name=f"market_data_{clear_market_cache.__name__}",
         annotations=_CLEAR_CACHE_ANNOTATIONS,
     )(clear_market_cache)
+    tools_company.register(mcp)

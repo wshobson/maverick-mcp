@@ -11,5 +11,4 @@ One line per item. Remove the line in the same change that removes the debt.
 | Macro (FRED) port deferred; zero live consumers today; no macro domain exists yet | not ported | macro port |
 | screening change-history (legacy pipeline) not ported; revisit if wanted | `maverick/screening/` | deferred |
 | On a fresh install the screener has no universe until price history has been fetched for each ticker (eval q07); `screening_run_screens` now returns an error that explains how to add symbols, and a built-in default universe is an open product decision | `maverick/screening/` | screening |
-| `market_data_get_stock_fundamentals` carries no dividend fields (yield, rate, payout ratio) although yfinance's `info` has them, so a dividend question cannot be answered from Maverick (eval c17) | `maverick/market_data/` | market data |
 | Stopping the server while Finviz is blocking requests can take up to a minute: a timed-out movers lookup leaves its thread in finvizfinance's retry loop, and shutdown waits for that thread | `maverick/market_data/fetchers.py` | market data |
