@@ -60,7 +60,6 @@ class PortfolioSettings(BaseModel):
         default_factory=lambda: _env_float("PF_RISK_REGIME_DEFAULT_VIX", 20.0)
     )
     risk_regime_lookback_days: int = 90
-    risk_regime_default_fallback: str = "bull"
 
 
 @lru_cache(maxsize=1)

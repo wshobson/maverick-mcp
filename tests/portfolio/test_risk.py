@@ -156,11 +156,9 @@ def test_regime_adjusted_size_choppy_and_transitional_are_75_pct():
     assert transitional.regime_multiplier == 0.75
 
 
-def test_regime_adjusted_size_unknown_regime_defaults_to_full_risk():
-    result = regime_adjusted_size(100000, 50, 45, 2.0, "sideways", _SETTINGS)
-
-    assert result.regime_multiplier == 1.0
-    assert result.regime == "sideways"
+def test_regime_adjusted_size_rejects_an_unknown_regime():
+    with pytest.raises(ValueError, match="sideways"):
+        regime_adjusted_size(100000, 50, 45, 2.0, "sideways", _SETTINGS)
 
 
 def test_regime_adjusted_size_zero_risk_per_share_returns_zero_shares():

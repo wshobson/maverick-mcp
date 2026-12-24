@@ -278,8 +278,8 @@ async def portfolio_get_regime_adjusted_sizing(
     transitional, and 0.5 in a bear market. The regime comes from the last 90 calendar
     days of SPY: its 20-day and 50-day averages and 10-day change. Volatility is a
     fixed assumption (VIX 20 unless configured otherwise), not a live reading. If SPY
-    prices cannot be fetched, the regime is reported as "bull" at full size, without a
-    warning.
+    prices cannot be fetched, or cover fewer than 51 trading days, the call returns an
+    error and no size.
 
     Returns `shares`, `position_value`, `risk_amount` (dollars at risk after scaling),
     `regime_multiplier`, `adjusted_risk_pct`, and `regime`. Shares are not capped by

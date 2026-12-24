@@ -26,6 +26,8 @@ from maverick.portfolio.types import (
 
 logger = get_logger(__name__)
 
+_NO_REGIME = "The market regime could not be determined, so no size was calculated"
+
 
 async def resolve_sector(market_data: MarketDataService, ticker: str) -> str | None:
     """Best-effort GICS sector for `ticker` via fundamentals; any provider
@@ -96,9 +98,9 @@ def check_position_risk(
 async def detect_market_regime(
     market_data: MarketDataService, settings: PortfolioSettings
 ) -> str:
-    """SPY-based market regime, defaulting to
-    `settings.risk_regime_default_fallback` on any fetch/data failure --
-    matching the legacy router's `except Exception: regime = "bull"`."""
+    """SPY-based market regime. Raises `ValueError` when SPY prices cannot be
+    fetched or are too few to classify. The legacy router reported "bull" then,
+    which sized a trade at full risk on no evidence."""
     start = date.today() - timedelta(days=settings.risk_regime_lookback_days)
     try:
         # The user did not ask for SPY, so keep it out of the symbols they
@@ -106,20 +108,18 @@ async def detect_market_regime(
         frame = await market_data.get_price_history(
             "SPY", start, None, auto_loaded=True
         )
-    except Exception:
-        logger.warning(
-            "portfolio: SPY history fetch failed, defaulting regime to %s",
-            settings.risk_regime_default_fallback,
-            exc_info=True,
+    except Exception as exc:
+        raise ValueError(
+            f"{_NO_REGIME}: SPY prices could not be fetched ({exc})"
+        ) from exc
+
+    closes = frame["Close"].dropna() if "Close" in frame.columns else ()
+    if len(closes) < risk.MIN_REGIME_CLOSES:
+        raise ValueError(
+            f"{_NO_REGIME}: it needs {risk.MIN_REGIME_CLOSES} daily SPY prices "
+            f"and found {len(closes)}"
         )
-        return settings.risk_regime_default_fallback
-
-    if frame.empty or "Close" not in frame.columns:
-        return settings.risk_regime_default_fallback
-
-    classification = risk.classify_regime(
-        frame["Close"].dropna(), settings.risk_regime_default_vix
-    )
+    classification = risk.classify_regime(closes, settings.risk_regime_default_vix)
     return str(classification["regime"])
 
 

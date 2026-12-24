@@ -54,6 +54,8 @@ _TRANSITIONAL_THRESHOLD = 0.45
 _SHORT_WINDOW = 20
 _LONG_WINDOW = 50
 _MOMENTUM_WINDOW = 10
+# With fewer closes the trend scores as neutral, which is not a reading.
+MIN_REGIME_CLOSES = _LONG_WINDOW + 1
 
 
 # ---------------------------------------------------------------------------
@@ -235,9 +237,12 @@ def regime_adjusted_size(
     settings: PortfolioSettings,
 ) -> RegimeAdjustedSizing:
     """Position size scaled by `regime`'s risk multiplier (bull = full risk,
-    choppy/transitional = 75%, bear = 50%, per legacy defaults)."""
+    choppy/transitional = 75%, bear = 50%, per legacy defaults). A regime
+    without a multiplier is rejected, not sized at full risk."""
     validate_regime_sizing_inputs(account_size, entry_price, stop_loss, risk_pct)
-    multiplier = settings.risk_regime_multipliers.get(regime.lower(), 1.0)
+    multiplier = settings.risk_regime_multipliers.get(regime.lower())
+    if multiplier is None:
+        raise ValueError(f"No risk multiplier for market regime {regime!r}")
     adjusted_risk_pct = risk_pct * multiplier
     risk_amount = account_size * (adjusted_risk_pct / 100.0)
 
@@ -350,7 +355,7 @@ def _clip(value: float, lo: float = -1.0, hi: float = 1.0) -> float:
 
 def _score_trend(prices: pd.Series) -> tuple[float, str]:
     """Score based on price vs. short/long SMA and slope."""
-    if len(prices) < _LONG_WINDOW + 1:
+    if len(prices) < MIN_REGIME_CLOSES:
         return 0.0, "neutral"
 
     short_sma = float(prices.iloc[-_SHORT_WINDOW:].mean())

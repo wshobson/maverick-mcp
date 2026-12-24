@@ -271,6 +271,12 @@ nonpositive prices, ATR, account values, or stops return an error.
 not a calibrated probability. It does not estimate execution gaps or slippage.
 Unit prices retain sub-cent precision; cash amounts are displayed to cents.
 
+`portfolio_get_regime_adjusted_sizing` reads the market regime from SPY prices.
+When they cannot be fetched, or there are fewer than 51 daily closes, it returns
+an error that says the regime could not be determined. It never falls back to a
+full-size position. The SPY prices it loads do not add SPY to the symbols that
+screens run on by default.
+
 Correlation excludes matrix diagonals by position, so a correlation of exactly
 1.0 between two distinct symbols remains in the average. Constant prices or
 other undefined correlations produce an error instead of a diversification score.

@@ -183,3 +183,17 @@ async def test_regime_sizing_keeps_spy_out_of_the_users_symbols(tmp_path):
     await service.get_regime_adjusted_sizing(100000, 100, 95)
     assert user_symbols() == ["AAPL", "SPY"]
     engine.dispose()
+
+
+async def test_regime_sizing_reports_an_unknown_regime(call, market_data):
+    market_data._history_errors = {"SPY"}
+    result = await call(
+        "get_regime_adjusted_sizing", account_size=1e5, entry_price=100, stop_loss=95
+    )
+    assert result == {
+        "status": "error",
+        "error": (
+            "The market regime could not be determined, so no size was calculated: "
+            "SPY prices could not be fetched (history fetch failed for SPY)"
+        ),
+    }
