@@ -2,7 +2,7 @@
 
 **Status (2026-12-24):** the listing at
 <https://glama.ai/mcp/servers/wshobson/maverick-mcp> is claimed, builds from
-this repository, and has a release for v1.2.3. The description, build settings,
+this repository, and has a release for v1.3.0. The description, build settings,
 and related servers are edited on Glama, not in this repository.
 
 `glama.json` at the repository root names the maintainers. Its schema is
@@ -27,6 +27,18 @@ It installs the core package only, so the listing shows no `backtesting_*` or
 **If the server's entry point changes, change the CMD on Glama too.** Every
 build from 2026-07-22 to 2026-12-23 failed because the CMD still ran
 `maverick_mcp.api.server`, which v1.0.0 deleted.
+
+## After each release
+
+Auto-Release is on, but it did not pick up v1.3.0. If Admin > Releases does not
+show the new version within a few minutes:
+
+1. Admin > Repository > **Sync Server**, so that Glama sees the new commit.
+2. Admin > Dockerfile > **Build**, and wait until the test passes.
+3. **Make Release** beside that test. Set the version, because Glama suggests the
+   next patch number.
+
+A listing description can have at most 400 characters.
 
 ## Score
 
