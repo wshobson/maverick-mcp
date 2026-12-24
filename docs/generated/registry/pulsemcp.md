@@ -43,10 +43,8 @@ on the PyPI publish.
   cost-basis P&L, plus optional backtesting and deep-research extras. Not
   financial advice.
 - **Repo URL**: https://github.com/wshobson/maverick-mcp
-- **Install command**: `uvx --from "git+https://github.com/wshobson/maverick-mcp@v1.2.3" maverick-mcp --transport stdio`
-  or `pip install "maverick-mcp-server[backtesting,research] @ git+https://github.com/wshobson/maverick-mcp@v1.2.3"`.
-  Not the bare PyPI name: it belongs to an unrelated project until the name
-  transfer completes (see `docs/runbooks/releasing.md`).
+- **Install command**: `uvx maverick-stock-mcp`
+  or `pip install "maverick-stock-mcp[backtesting,research]"`.
 - **Transports**: stdio, streamable HTTP
 - **Categories/tags**: finance, stocks, market-data, technical-analysis,
   portfolio, backtesting, research

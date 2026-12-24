@@ -103,27 +103,24 @@ HTTP endpoint in whatever shape their config expects.
 ## Claude Desktop
 
 Claude Desktop's `claude_desktop_config.json` launches **local STDIO servers
-only**. Use `uvx` to run the v1.2.3 release tag with no checkout. The package
-is not on PyPI: the name `maverick-mcp-server` there belongs to an unrelated
-project until a name transfer completes (see `releasing.md`), so do not point
-`uvx` at the bare name.
+only**. Use `uvx` to run the PyPI package `maverick-stock-mcp` with no checkout.
+`maverick-mcp-server` on PyPI is an unrelated project, so do not point `uvx` at
+that name.
 
 ```json
 {
   "mcpServers": {
     "maverick-mcp": {
       "command": "uvx",
-      "args": [
-        "--from",
-        "git+https://github.com/wshobson/maverick-mcp@v1.2.3",
-        "maverick-mcp",
-        "--transport",
-        "stdio"
-      ]
+      "args": ["maverick-stock-mcp"]
     }
   }
 }
 ```
+
+For the optional tools, use
+`"args": ["maverick-stock-mcp[backtesting,research]"]`. Data is saved in
+`~/.maverick-mcp`; see [`database-setup.md`](database-setup.md#default-sqlite).
 
 From a local source checkout instead:
 
@@ -164,10 +161,8 @@ startup.
 ### `.mcpb` Bundle
 
 `make bundle` builds `dist/maverick-mcp.mcpb`, a one-click installable bundle
-(Settings -> Extensions). It launches the PyPI-published package via `uvx`, so
-it requires `uv` on the machine and only works once the package is published.
-It is not published yet, and no release carries the bundle; see
-`docs/runbooks/releasing.md`.
+(Settings -> Extensions). It launches the PyPI package through `uvx`, so it
+requires `uv` on the machine. Each release from v1.3.0 on carries the bundle.
 
 ### Streamable HTTP Via `mcp-remote`
 
@@ -514,9 +509,8 @@ There is nothing client-specific to configure. Supply one of:
 
 - **STDIO**: command `uv`, args
   `["run", "python", "-m", "maverick.server", "--transport", "stdio"]`, with the
-  working directory set to your checkout. With no checkout, command `uvx`
-  with args
-  `["--from", "git+https://github.com/wshobson/maverick-mcp@v1.2.3", "maverick-mcp", "--transport", "stdio"]`.
+  working directory set to your checkout. With no checkout, command `uvx` with
+  args `["maverick-stock-mcp"]`.
 - **Streamable HTTP**: `http://localhost:8003/mcp` after `make dev`.
 
 ## Troubleshooting

@@ -45,6 +45,7 @@ Status labels:
 | `generated/release-notes/v1.2.1.md` | current | engineering | Release notes for v1.2.1 (used by `gh release create --notes-file`). |
 | `generated/release-notes/v1.2.2.md` | current | engineering | Release notes for v1.2.2 (used by `gh release create --notes-file`). |
 | `generated/release-notes/v1.2.3.md` | current | engineering | Release notes for v1.2.3 (used by `gh release create --notes-file`). |
+| `generated/release-notes/v1.3.0.md` | current | engineering | Release notes for v1.3.0 (used by `gh release create --notes-file`). |
 | `QUALITY_SCORE.md` | current | engineering | Per-area quality grades. |
 | `RELIABILITY.md` | current | engineering | Reliability state and gaps. |
 | `SECURITY.md` | current | engineering | Engineering security posture. |

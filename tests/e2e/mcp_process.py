@@ -93,7 +93,7 @@ def isolated_env(
 def versions() -> dict[str, str]:
     """Capture interpreter, platform, and installed MCP package versions."""
     packages = {}
-    for name in ("maverick-mcp-server", "fastmcp", "mcp", "httpx", "pydantic"):
+    for name in ("maverick-stock-mcp", "fastmcp", "mcp", "httpx", "pydantic"):
         with contextlib.suppress(importlib.metadata.PackageNotFoundError):
             packages[name] = importlib.metadata.version(name)
     return {"python": sys.version, "platform": platform.platform(), **packages}

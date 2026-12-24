@@ -38,6 +38,7 @@ rather than the whole knowledge base up front.
 - `generated/release-notes/v1.2.1.md` - release notes for v1.2.1.
 - `generated/release-notes/v1.2.2.md` - release notes for v1.2.2.
 - `generated/release-notes/v1.2.3.md` - release notes for v1.2.3.
+- `generated/release-notes/v1.3.0.md` - release notes for v1.3.0.
 
 - `references/readme-search-research.md` - DataForSEO evidence and README wording decisions.
 

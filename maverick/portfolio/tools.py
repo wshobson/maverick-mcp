@@ -159,7 +159,7 @@ async def portfolio_get_my_portfolio(
     user_id: str = "default",
     portfolio_name: str = "My Portfolio",
 ) -> dict[str, Any]:
-    """List every saved position with its current price and profit or loss.
+    """List the positions in one saved portfolio with prices and profit or loss.
 
     Use this for "what do I own" and "how are my holdings doing". For sector
     concentration and value at risk use portfolio_get_risk_dashboard. To check the

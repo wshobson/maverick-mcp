@@ -13,10 +13,9 @@
 #   (b) `smithery mcp publish <url-or-.mcpb>` in the current CLI docs, which
 #       publishes from a public MCP URL or a local `.mcpb` bundle and does
 #       not obviously reference `smithery.yaml` at all.
-# maverick-mcp is a local stdio server (no public MCP URL) and has no usable
-# `.mcpb` bundle (`make bundle` builds one, but it launches the PyPI package,
-# so it waits on the PyPI publish) or a hosted HTTP deployment, so path (b)
-# is not usable yet. This file targets path (a). VERIFY the current mechanism
+# maverick-mcp is a local stdio server with no public MCP URL. Path (b) can use
+# the `.mcpb` bundle that each release from v1.3.0 on carries. This file targets
+# path (a). VERIFY the current mechanism
 # against https://smithery.ai/docs/build/project-config/smithery.yaml and
 # https://smithery.ai/docs/concepts/cli at submit time before assuming
 # either path is still current.
@@ -66,16 +65,14 @@ startCommand:
   # UNCONFIRMED: commandFunction is the field name observed in several
   # real-world Python-server smithery.yaml files (e.g. adhikasp/mcp-twikit),
   # but those examples assume the package's console script is already on
-  # PATH inside Smithery's build environment. maverick-mcp is not on PyPI:
-  # the name `maverick-mcp-server` belongs to an unrelated project until the
-  # PEP 541 transfer completes, so this launches the v1.2.3 git tag instead
-  # of the bare PyPI name. Verify Smithery's
-  # current expectations for Python/uv-based servers (their docs primarily
-  # show Node/TypeScript examples) before relying on this verbatim.
+  # PATH inside Smithery's build environment, so this launches the PyPI
+  # package through uvx. Verify Smithery's current expectations for
+  # Python/uv-based servers (their docs primarily show Node/TypeScript
+  # examples) before relying on this verbatim.
   commandFunction: |-
     (config) => ({
       command: 'uvx',
-      args: ['--from', 'git+https://github.com/wshobson/maverick-mcp@v1.2.3', 'maverick-mcp', '--transport', 'stdio'],
+      args: ['maverick-stock-mcp'],
       env: {
         ...(config.DATABASE_URL ? { DATABASE_URL: config.DATABASE_URL } : {}),
         ...(config.REDIS_HOST ? { REDIS_HOST: config.REDIS_HOST } : {}),

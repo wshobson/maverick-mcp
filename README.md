@@ -30,7 +30,7 @@ or provide financial advice. Market data can be delayed, incomplete, or wrong.
 | Portfolio tracking | Record positions, calculate average cost and profit or loss, review risk, manage watchlists, and keep a trade journal. |
 | Optional backtesting and research | Test strategies on historical data, compare results, or research companies and sectors with source citations. |
 
-The `v1.2.3` release has 38 core tools, 12 optional backtesting tools, and 3
+The `v1.3.0` release has 49 core tools, 12 optional backtesting tools, and 3
 optional research tools.
 
 Daily history supports US stock symbols and the exchange suffixes `.L`, `.T`,
@@ -41,65 +41,40 @@ use the symbols accepted by Yahoo Finance. See the
 
 ## Quick start
 
-Install [Python 3.12 or later](https://www.python.org/downloads/) and
-[uv](https://docs.astral.sh/uv/getting-started/installation/). SQLite is included.
-Redis and PostgreSQL are optional.
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/). It
+downloads Python for you if you do not have version 3.12 or later. SQLite is
+included. Redis and PostgreSQL are optional.
 
 ### Installation
 
-First, clone the repository and install the core tools.
+The package is on PyPI as
+[`maverick-stock-mcp`](https://pypi.org/project/maverick-stock-mcp/). Your MCP
+client starts it with this command, so there is nothing else to install.
 
 ```bash
-git clone https://github.com/wshobson/maverick-mcp.git
-cd maverick-mcp
-uv sync
-cp .env.example .env
+uvx maverick-stock-mcp
 ```
 
-Second, add optional packages if you need backtesting or research.
+Name the optional packages if you want backtesting or research.
 
 ```bash
-uv sync --extra backtesting --extra research
+uvx "maverick-stock-mcp[backtesting,research]"
 ```
 
-Third, connect your MCP client using the command below. Replace the path with
-the absolute path to your checkout. A client using STDIO starts the server
-itself, so no separate server process is needed.
+`maverick-mcp-server` on PyPI is an unrelated project. Do not install it.
 
-```bash
-uv run --directory /absolute/path/to/maverick-mcp maverick-mcp --transport stdio
-```
-
-The PyPI name `maverick-mcp-server` belongs to an unrelated project while the
-[name-transfer request](https://github.com/pypi/support/issues/12150) is pending.
-Do not install that name from PyPI. Run the release from its Git tag instead.
-
-```bash
-uvx --from "git+https://github.com/wshobson/maverick-mcp@v1.2.3" maverick-mcp --transport stdio
-```
+Your portfolio, watchlists, and trade journal are saved in `~/.maverick-mcp`.
 
 ### Connect your MCP client
 
-Choose STDIO for one local client, or Streamable HTTP for clients that share a
-server process. For HTTP, run `make dev` and use `http://localhost:8003/mcp`.
-The endpoint has no trailing slash. `/mcp/` redirects and can break registration.
-
-A client that uses a `mcpServers` JSON configuration can launch the local checkout
-with the following entry.
+A client that uses a `mcpServers` JSON configuration needs this entry.
 
 ```json
 {
   "mcpServers": {
     "maverick-mcp": {
-      "command": "uv",
-      "args": [
-        "run",
-        "--directory",
-        "/absolute/path/to/maverick-mcp",
-        "maverick-mcp",
-        "--transport",
-        "stdio"
-      ]
+      "command": "uvx",
+      "args": ["maverick-stock-mcp"]
     }
   }
 }
@@ -109,13 +84,35 @@ Configuration formats vary by client. The [MCP client setup guide](docs/runbooks
 covers Claude Desktop, Claude Code, Codex, Cursor, VS Code, GitHub Copilot CLI,
 OpenCode, and other clients. Use the guide for the exact file location and keys.
 
+### Run from source
+
+Clone the repository to change the code or to run the HTTP server.
+
+```bash
+git clone https://github.com/wshobson/maverick-mcp.git
+cd maverick-mcp
+uv sync --extra backtesting --extra research
+cp .env.example .env
+```
+
+A client can start the checkout over STDIO. Replace the path with the absolute
+path to your checkout.
+
+```bash
+uv run --directory /absolute/path/to/maverick-mcp maverick-mcp --transport stdio
+```
+
+Use Streamable HTTP for clients that share a server process. Run `make dev` and
+connect to `http://localhost:8003/mcp`. The endpoint has no trailing slash.
+`/mcp/` redirects and can break registration.
+
 HTTP binds to `127.0.0.1` by default. The server has no authentication, so keep
 it local unless you have configured separate access controls.
 
 ### Docker with persistent data
 
 Build the image from source as shown below, or run the published
-`ghcr.io/wshobson/maverick-mcp:1.2.3` image with the same options.
+`ghcr.io/wshobson/maverick-mcp:1.3.0` image with the same options.
 
 ```bash
 cp .env.example .env

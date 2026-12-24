@@ -2275,8 +2275,8 @@ wheels = [
 ]
 
 [[package]]
-name = "maverick-mcp-server"
-version = "1.2.3"
+name = "maverick-stock-mcp"
+version = "1.3.0"
 source = { editable = "." }
 dependencies = [
     { name = "aiosqlite" },
@@ -2350,7 +2350,7 @@ requires-dist = [
     { name = "pytest-xdist", marker = "extra == 'dev'", specifier = ">=3.8.0" },
     { name = "python-dotenv", specifier = ">=1.2.2" },
     { name = "redis", extras = ["hiredis"], specifier = ">=8.0.1" },
-    { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.15.14" },
+    { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.17.8" },
     { name = "scikit-learn", marker = "extra == 'backtesting'", specifier = ">=1.9.0" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.0.50" },
     { name = "ty", marker = "extra == 'dev'", specifier = ">=1.5.0" },

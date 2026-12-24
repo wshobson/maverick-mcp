@@ -4,10 +4,9 @@ Produces dist/maverick-mcp.mcpb: a zip containing a manifest.json (mcpb
 manifest spec 0.3, per anthropics/mcpb MANIFEST.md) whose mcp_config
 launches the PyPI-published package via uvx. The bundle deliberately does
 NOT vendor the Python runtime or dependencies -- uvx resolves the published
-`maverick-mcp-server` wheel at first launch, which keeps the bundle tiny
+`maverick-stock-mcp` wheel at first launch, which keeps the bundle tiny
 and always consistent with the released package. Consequence: the bundle
-only works once the package is on PyPI (Phase 9 Task 4) and requires uv on
-the user's machine.
+only works once its version is on PyPI, and requires uv on the user's machine.
 
 Validate before attaching to a release (the official CLI is the authority
 on manifest correctness): `npx @anthropic-ai/mcpb validate dist/manifest.json`
@@ -56,7 +55,7 @@ def build() -> pathlib.Path:
                 "command": "uvx",
                 "args": [
                     "--from",
-                    f"maverick-mcp-server=={version}",
+                    f"maverick-stock-mcp=={version}",
                     "maverick-mcp",
                     "--transport",
                     "stdio",
@@ -69,7 +68,7 @@ def build() -> pathlib.Path:
     }
 
     launch_note = (
-        "This bundle launches the PyPI-published maverick-mcp-server package "
+        "This bundle launches the PyPI-published maverick-stock-mcp package "
         "via uvx (see manifest.json mcp_config). It requires uv installed "
         "and the package published to PyPI. No server code is vendored here."
     )

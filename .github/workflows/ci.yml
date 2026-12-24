@@ -75,8 +75,8 @@ jobs:
       # trace tooling. Legacy maverick_mcp/ was deleted at the Phase 8
       # cutover, so this is the whole codebase's type-check gate; any
       # diagnostic in any of the three trees fails the job.
-      - name: ty check (maverick/, tests/, and evals/)
-        run: uv run ty check maverick tests evals
+      - name: ty check (maverick/, tests/, evals/, scripts/, and tools/)
+        run: uv run ty check maverick tests evals scripts tools
 
   test-unit:
     name: Unit tests (pytest)
