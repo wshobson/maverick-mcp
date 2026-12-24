@@ -290,3 +290,32 @@ async def test_clearing_an_unknown_portfolio_creates_nothing(call, tmp_path):
     assert result == {"status": "success", "positions_cleared": 1}
     result = await call("clear_portfolio", confirm=True)
     assert result == {"status": "success", "positions_cleared": 0}
+
+
+# -- holdings valued at cost because their price could not be fetched -----
+
+
+async def test_risk_tools_list_the_holdings_they_value_at_cost(call, market_data):
+    market_data._quotes = {"AAPL": 50.0, "MSFT": 100.0, "KO": 100.0}
+    for ticker in ("AAPL", "MSFT", "KO"):
+        await call("add_position", ticker=ticker, shares=10, purchase_price=100)
+
+    async def results() -> list[dict[str, Any]]:
+        return [
+            await call("get_risk_dashboard"),
+            await call("get_risk_alerts"),
+            await call("check_position_risk", ticker="KO", shares=10, entry_price=100),
+        ]
+
+    priced = await results()
+    assert [result["valued_at_cost"] for result in priced] == [[], [], []]
+    assert "drawdown" in [alert["alert_type"] for alert in priced[1]["alerts"]]
+
+    # AAPL's loss is hidden, and the result says why.
+    market_data._quote_errors = {"AAPL", "KO"}
+    unpriced = await results()
+    assert [result["status"] for result in unpriced] == ["success"] * 3
+    assert [result["valued_at_cost"] for result in unpriced] == [["AAPL", "KO"]] * 3
+    assert unpriced[0]["total_value"] == 3000.0
+    assert "drawdown" not in [alert["alert_type"] for alert in unpriced[1]["alerts"]]
+    assert "valued_at_cost" not in unpriced[2]["current"]

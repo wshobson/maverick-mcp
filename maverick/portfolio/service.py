@@ -66,7 +66,7 @@ from maverick.portfolio.types import (
     RemoveResult,
     RiskAlertsResult,
     RiskAnalysis,
-    RiskDashboard,
+    RiskDashboardResult,
 )
 
 logger = get_logger(__name__)
@@ -426,7 +426,7 @@ class PortfolioService(
 
     async def get_risk_dashboard(
         self, user_id: str, portfolio_name: str
-    ) -> RiskDashboard:
+    ) -> RiskDashboardResult:
         await self._ensure_schema()
         positions = await self._read_positions(user_id, portfolio_name)
         prices = await self._fetch_quote_prices([p.ticker for p in positions])

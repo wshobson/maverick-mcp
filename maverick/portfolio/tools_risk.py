@@ -186,8 +186,8 @@ async def portfolio_get_risk_dashboard(
     holdings that move together can lose more.
 
     Prices come from Yahoo Finance and are cached for about a minute. A holding whose
-    price cannot be fetched is counted at average cost without a warning. Holdings
-    with no saved sector are grouped as "Unknown".
+    price cannot be fetched is counted at average cost and listed in `valued_at_cost`.
+    Holdings with no saved sector are grouped as "Unknown".
 
     Args:
         user_id: Label for the owner of the portfolio, matched exactly. Default
@@ -235,7 +235,7 @@ async def portfolio_check_position_risk(
     If the ticker is already held, the shares are merged and the whole holding is
     valued at `entry_price` in `projected`. Current prices and the stock's sector come
     from Yahoo Finance. A holding whose price cannot be fetched is counted at average
-    cost.
+    cost and listed in `valued_at_cost`.
 
     Args:
         ticker: Stock or ETF symbol, for example AAPL, SPY, or BRK.B. Symbols with an
@@ -329,8 +329,9 @@ async def portfolio_get_risk_alerts(
     saved and no notification is sent.
 
     Prices come from Yahoo Finance and are cached for about a minute. A holding whose
-    price cannot be fetched is counted at average cost, which can hide a loss.
-    Holdings with no saved sector are left out of the sector check.
+    price cannot be fetched is counted at average cost, which can hide a loss, and
+    listed in `valued_at_cost`. Holdings with no saved sector are left out of the
+    sector check.
 
     Args:
         user_id: Label for the owner of the portfolio, matched exactly. Default
@@ -354,6 +355,7 @@ async def portfolio_get_risk_alerts(
             "portfolio_name": portfolio_name,
             "alert_count": result.alert_count,
             "alerts": [alert.model_dump(mode="json") for alert in result.alerts],
+            "valued_at_cost": result.valued_at_cost,
         }
     except Exception as exc:
         return {"status": "error", "error": str(exc)}

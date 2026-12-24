@@ -148,6 +148,10 @@ Positions without a sector surface as `Unknown`. Portfolio snapshots expose
 dashboard keeps the `Unknown` concentration bucket visible, but that bucket
 never produces a sector-concentration alert.
 
+The risk dashboard, the risk alerts, and the position check count a holding at
+its average cost when its price cannot be fetched. Each of them lists those
+tickers in `valued_at_cost`, which is empty when every price was fetched.
+
 ## Precision Rules
 
 - Use `Decimal` for financial calculations.

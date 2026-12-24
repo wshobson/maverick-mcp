@@ -21,7 +21,7 @@ from maverick.portfolio.types import (
     PositionRiskCheck,
     RegimeAdjustedSizing,
     RiskAlertsResult,
-    RiskDashboard,
+    RiskDashboardResult,
 )
 
 logger = get_logger(__name__)
@@ -71,13 +71,23 @@ def positions_to_exposures(
     ]
 
 
+def _valued_at_cost(
+    positions: list[PositionPayload], prices: dict[str, Decimal]
+) -> list[str]:
+    """Tickers for which `positions_to_exposures` uses the average cost."""
+    return [p.ticker for p in positions if p.ticker not in prices]
+
+
 def get_risk_dashboard(
     positions: list[PositionPayload],
     prices: dict[str, Decimal],
     settings: PortfolioSettings,
-) -> RiskDashboard:
+) -> RiskDashboardResult:
     exposures = positions_to_exposures(positions, prices)
-    return risk.compute_dashboard(exposures, settings)
+    return RiskDashboardResult(
+        **risk.compute_dashboard(exposures, settings).model_dump(),
+        valued_at_cost=_valued_at_cost(positions, prices),
+    )
 
 
 def check_position_risk(
@@ -90,8 +100,11 @@ def check_position_risk(
     new_sector: str | None = None,
 ) -> PositionRiskCheck:
     exposures = positions_to_exposures(positions, prices)
-    return risk.check_position_risk(
+    result = risk.check_position_risk(
         exposures, ticker, shares, entry_price, settings, new_sector
+    )
+    return result.model_copy(
+        update={"valued_at_cost": _valued_at_cost(positions, prices)}
     )
 
 
@@ -146,5 +159,8 @@ def get_risk_alerts(
     exposures = positions_to_exposures(positions, prices)
     alerts = risk.generate_alerts(exposures, settings)
     return RiskAlertsResult(
-        alert_count=len(alerts), alerts=alerts, position_count=len(exposures)
+        alert_count=len(alerts),
+        alerts=alerts,
+        position_count=len(exposures),
+        valued_at_cost=_valued_at_cost(positions, prices),
     )

@@ -176,6 +176,14 @@ class RiskDashboard(BaseModel):
     position_count: int
 
 
+class RiskDashboardResult(RiskDashboard):
+    """The dashboard of a saved portfolio. `valued_at_cost` lists the holdings
+    whose price could not be fetched, which count at average cost. The alerts
+    and the position check have the same field."""
+
+    valued_at_cost: list[str]
+
+
 class PositionRiskImpact(BaseModel):
     """The prospective position's own contribution to the projected dashboard."""
 
@@ -193,6 +201,7 @@ class PositionRiskCheck(BaseModel):
     current: RiskDashboard
     projected: RiskDashboard
     new_position: PositionRiskImpact
+    valued_at_cost: list[str] = Field(default_factory=list)
 
 
 class RegimeAdjustedSizing(BaseModel):
@@ -224,6 +233,7 @@ class RiskAlertsResult(BaseModel):
     alert_count: int
     alerts: list[RiskAlert]
     position_count: int
+    valued_at_cost: list[str] = Field(default_factory=list)
 
 
 class WatchlistPayload(BaseModel):
