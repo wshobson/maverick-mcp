@@ -15,7 +15,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-import httpx
+import httpx2
 from dotenv import dotenv_values
 
 HERE = Path(__file__).resolve().parent
@@ -67,7 +67,7 @@ QUESTION = {
 }
 
 
-def ask(client: httpx.Client, key: str, state: str) -> dict[str, Any]:
+def ask(client: httpx2.Client, key: str, state: str) -> dict[str, Any]:
     response = client.post(
         URL,
         headers={"Authorization": f"Bearer {key}"},
@@ -109,7 +109,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.out.exists():
         doc = json.loads(args.out.read_text(encoding="utf-8"))
     errors: dict[str, str] = doc.setdefault("errors", {})
-    with httpx.Client(timeout=60) as client:
+    with httpx2.Client(timeout=60) as client:
         for path in sorted(args.inputs.glob("*.txt")):
             if path.stem in doc["judgments"]:
                 continue
@@ -122,7 +122,7 @@ def main(argv: list[str] | None = None) -> int:
                 break
             try:
                 body = ask(client, key, state)
-            except (httpx.HTTPError, ValueError) as exc:  # ValueError: a non-JSON body
+            except (httpx2.HTTPError, ValueError) as exc:  # ValueError: a non-JSON body
                 errors[path.stem] = f"{type(exc).__name__}: {exc}"
                 _save(args.out, doc)
                 continue

@@ -128,7 +128,7 @@ async def test_zero_evidence_maps_through_real_graph_service_and_tool(
 async def test_youcom_free_limit_reaches_the_tool_caller(monkeypatch):
     """The provider's limit message must survive the graph, the service, and the
     tool. The graph drops ordinary search errors."""
-    import httpx
+    import httpx2
 
     from maverick.platform.config import HttpSettings
     from maverick.research.agents.graph import DeepResearchAgent
@@ -140,8 +140,8 @@ async def test_youcom_free_limit_reaches_the_tool_caller(monkeypatch):
 
     search = YouComSearchProvider(
         http_settings=HttpSettings(retries=0, rate_limit_per_second=1000.0),
-        transport=httpx.MockTransport(
-            lambda request: httpx.Response(200, json=_CAPTURED["rate_limited"])
+        transport=httpx2.MockTransport(
+            lambda request: httpx2.Response(200, json=_CAPTURED["rate_limited"])
         ),
     )
     agent = DeepResearchAgent(

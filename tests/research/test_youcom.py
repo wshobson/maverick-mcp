@@ -1,5 +1,5 @@
 """Tests for `maverick.research.providers.youcom`. No network: every request is
-answered by an `httpx.MockTransport` handed to the provider.
+answered by an `httpx2.MockTransport` handed to the provider.
 
 `fixtures/youcom_free_mcp.json` holds two real replies from the free MCP server;
 its `_note` says when and how they were captured. Tests for other shapes put
@@ -15,7 +15,7 @@ import logging
 from pathlib import Path
 from typing import Any
 
-import httpx
+import httpx2
 import pytest
 
 from maverick.platform.config import HttpSettings
@@ -45,16 +45,16 @@ def _provider(handler: Any, api_key: str = "", **kwargs: Any) -> YouComSearchPro
     return YouComSearchProvider(
         api_key,
         http_settings=_FAST_HTTP,
-        transport=httpx.MockTransport(handler),
+        transport=httpx2.MockTransport(handler),
         **kwargs,
     )
 
 
-def _json(payload: dict[str, Any], status: int = 200) -> httpx.Response:
-    return httpx.Response(status, json=payload)
+def _json(payload: dict[str, Any], status: int = 200) -> httpx2.Response:
+    return httpx2.Response(status, json=payload)
 
 
-def _mcp(payload: dict[str, Any]) -> httpx.Response:
+def _mcp(payload: dict[str, Any]) -> httpx2.Response:
     """The captured MCP reply, carrying `payload` as its search results."""
     reply = copy.deepcopy(_CAPTURED["search"])
     reply["result"]["structuredContent"] = payload
@@ -82,7 +82,7 @@ def test_freshness_mapping():
 async def test_keyless_search_calls_you_search_on_the_free_mcp_server():
     captured: dict[str, Any] = {}
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         captured["method"] = request.method
         captured["url"] = str(request.url)
         captured["headers"] = request.headers
@@ -128,11 +128,11 @@ async def test_keyless_request_carries_no_identifiers():
     """Everything that leaves the machine, apart from the search itself, is fixed
     and generic. Two searches send the same bytes, so they cannot be linked by
     anything in the request."""
-    sent: list[httpx.Request] = []
+    sent: list[httpx2.Request] = []
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         sent.append(request)
-        return httpx.Response(
+        return httpx2.Response(
             200, json=_CAPTURED["search"], headers={"set-cookie": "visitor=abc"}
         )
 
@@ -155,7 +155,7 @@ async def test_keyless_request_carries_no_identifiers():
         "mcp-protocol-version",
         "user-agent",
     }
-    assert first.headers["user-agent"].startswith("python-httpx/")
+    assert first.headers["user-agent"].startswith("python-httpx2/")
     assert json.loads(first.content)["params"]["_meta"] == {
         "io.modelcontextprotocol/protocolVersion": "2026-07-28",
         "io.modelcontextprotocol/clientInfo": {"name": "mcp-client", "version": "1.0"},
@@ -172,8 +172,8 @@ async def test_keyless_reply_can_be_an_event_stream():
         f"event: message\r\ndata: {json.dumps(_CAPTURED['search'])}\r\n\r\n"
     )
 
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(
             200, text=stream, headers={"content-type": "text/event-stream"}
         )
 
@@ -183,7 +183,7 @@ async def test_keyless_reply_can_be_an_event_stream():
 async def test_keyed_search_posts_to_the_web_search_api():
     captured: dict[str, Any] = {}
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         captured["method"] = request.method
         captured["url"] = str(request.url)
         captured["headers"] = request.headers
@@ -201,7 +201,7 @@ async def test_keyed_search_posts_to_the_web_search_api():
 async def test_keyless_count_is_capped_at_50():
     captured: dict[str, Any] = {}
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         captured["body"] = json.loads(request.content)
         return _mcp({"results": {"web": []}})
 
@@ -211,7 +211,7 @@ async def test_keyless_count_is_capped_at_50():
 
 
 async def test_search_truncates_and_skips_items_without_urls():
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         return _mcp(
             {
                 "results": {
@@ -236,7 +236,7 @@ async def test_search_truncates_and_skips_items_without_urls():
     "payload", [[], {}, {"metadata": {}}, {"results": {"web": "oops"}}]
 )
 async def test_malformed_results(payload, key):
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         return _json(payload) if key else _mcp(payload)
 
     with pytest.raises(WebSearchError, match="malformed results"):
@@ -266,24 +266,24 @@ async def test_unexpected_mcp_reply_is_an_error_not_an_empty_list(reply):
 
 
 async def test_rejected_key_is_reported():
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(401, text="unauthorized")
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(401, text="unauthorized")
 
     with pytest.raises(WebSearchError, match="rejected YDC_API_KEY"):
         await _provider(handler, api_key="bad").search("q")
 
 
 async def test_other_http_errors_name_the_status():
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(404, text="nope")
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(404, text="nope")
 
     with pytest.raises(WebSearchError, match="HTTP 404"):
         await _provider(handler).search("q")
 
 
 async def test_transport_error_wraps_into_web_search_error():
-    def handler(request: httpx.Request) -> httpx.Response:
-        raise httpx.ConnectError("refused")
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        raise httpx2.ConnectError("refused")
 
     provider = _provider(handler)
 
@@ -301,12 +301,12 @@ async def test_exhausted_status_redacts_query_and_key(status, key):
     def handler(request):
         nonlocal attempts
         attempts += 1
-        return httpx.Response(status, text="private-query")
+        return httpx2.Response(status, text="private-query")
 
     provider = YouComSearchProvider(
         key,
         http_settings=HttpSettings(retries=1, backoff_base_seconds=0),
-        transport=httpx.MockTransport(handler),
+        transport=httpx2.MockTransport(handler),
     )
     limited = status == 429 and not key
     expected = "100 queries a day" if limited else f"HTTP {status}"
@@ -351,7 +351,7 @@ async def test_rate_limited_tool_reply_is_retried_like_any_http_429():
     provider = YouComSearchProvider(
         settings=ResearchSettings(),
         http_settings=HttpSettings(retries=1, backoff_base_seconds=0),
-        transport=httpx.MockTransport(lambda request: _json(next(replies))),
+        transport=httpx2.MockTransport(lambda request: _json(next(replies))),
     )
 
     assert len(await provider.search("q")) == 3
@@ -361,7 +361,7 @@ async def test_rate_limited_tool_reply_is_retried_like_any_http_429():
 async def test_keyless_failures_open_the_youcom_breaker():
     calls = 0
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         nonlocal calls
         calls += 1
         return _json(_CAPTURED["rate_limited"])
@@ -381,7 +381,7 @@ async def test_keyless_timeout_covers_connecting(monkeypatch):
     """The request is the whole exchange, so a server that never accepts the
     connection runs into the same query timeout."""
 
-    async def never_connects(request: httpx.Request) -> httpx.Response:
+    async def never_connects(request: httpx2.Request) -> httpx2.Response:
         await asyncio.sleep(30)
         raise AssertionError("not reached")
 
@@ -394,7 +394,7 @@ async def test_keyless_timeout_covers_connecting(monkeypatch):
 
 
 async def test_failed_multi_provider_search_is_logged_without_the_query(caplog):
-    provider = _provider(lambda request: httpx.Response(500))
+    provider = _provider(lambda request: httpx2.Response(500))
 
     assert await provider.search_multiple_providers(["private-query"]) == {"exa": []}
 
@@ -419,8 +419,8 @@ async def test_repeated_keyless_failures_disable_the_provider():
         lambda request: _json(_CAPTURED["search"]),
         lambda request: _json(_CAPTURED["rate_limited"]),
         lambda request: _json(_tool_error("no results for private-query")),
-        lambda request: httpx.Response(500, text="private-query"),
-        lambda request: httpx.Response(200, text="private-query"),
+        lambda request: httpx2.Response(500, text="private-query"),
+        lambda request: httpx2.Response(200, text="private-query"),
     ],
 )
 async def test_query_stays_out_of_every_log(caplog, handler):
@@ -436,7 +436,7 @@ async def test_query_stays_out_of_every_log(caplog, handler):
 
 async def test_non_json_response():
     with pytest.raises(WebSearchError, match="non-JSON"):
-        await _provider(lambda request: httpx.Response(200, text="oops")).search("q")
+        await _provider(lambda request: httpx2.Response(200, text="oops")).search("q")
 
 
 @pytest.mark.parametrize(

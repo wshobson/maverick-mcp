@@ -24,7 +24,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-import httpx
+import httpx2
 
 from tests.e2e.mcp_process import (
     http_connection,
@@ -438,13 +438,13 @@ async def docker_checks(image: str, evidence: Evidence) -> None:
 async def wait_http(url: str) -> None:
     # Docker's published TCP port opens before the Python server is ready.
     """Wait for an HTTP response from the disposable MCP endpoint."""
-    async with httpx.AsyncClient(trust_env=False) as client:
+    async with httpx2.AsyncClient(trust_env=False) as client:
         for _ in range(180):
             try:
                 response = await client.get(url, timeout=1)
                 if response.status_code in (200, 400, 405, 406):
                     return
-            except httpx.TransportError:
+            except httpx2.TransportError:
                 pass
             await asyncio.sleep(0.5)
     raise TimeoutError(f"Disposable HTTP MCP server did not become ready: {url}")

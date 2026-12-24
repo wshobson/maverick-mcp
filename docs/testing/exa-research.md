@@ -7,7 +7,7 @@ behavior. They live in `tests/research/` and are fully mocked.
 ## Main Coverage
 
 - Provider behavior with and without `exa_py` installed, and SearXNG
-  requests answered by an `httpx.MockTransport` (`test_providers.py`,
+  requests answered by an `httpx2.MockTransport` (`test_providers.py`,
   `test_searxng.py`).
 - Search timeout and failure handling, including the provider health gate
   and open circuit breakers.

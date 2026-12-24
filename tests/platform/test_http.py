@@ -2,7 +2,7 @@
 
 import asyncio
 
-import httpx
+import httpx2
 import pytest
 
 from maverick.platform.config import HttpSettings
@@ -37,10 +37,10 @@ async def test_retry_then_success():
         nonlocal calls
         calls += 1
         if calls < 3:
-            return httpx.Response(503)
-        return httpx.Response(200, json={"ok": True})
+            return httpx2.Response(503)
+        return httpx2.Response(200, json={"ok": True})
 
-    client = create_client(_settings(), transport=httpx.MockTransport(handler))
+    client = create_client(_settings(), transport=httpx2.MockTransport(handler))
     response = await request_with_retry(
         client, "GET", "https://api.example.com/x", retries=2, backoff_base=0.0
     )
@@ -50,7 +50,7 @@ async def test_retry_then_success():
 
 async def test_retries_exhausted_returns_last_response():
     client = create_client(
-        _settings(), transport=httpx.MockTransport(lambda r: httpx.Response(503))
+        _settings(), transport=httpx2.MockTransport(lambda r: httpx2.Response(503))
     )
     response = await request_with_retry(
         client, "GET", "https://api.example.com/x", retries=1, backoff_base=0.0
@@ -144,9 +144,9 @@ async def test_request_resilient_succeeds_end_to_end():
     def handler(request):
         nonlocal calls
         calls += 1
-        return httpx.Response(200, json={"ok": True})
+        return httpx2.Response(200, json={"ok": True})
 
-    client = create_client(_settings(), transport=httpx.MockTransport(handler))
+    client = create_client(_settings(), transport=httpx2.MockTransport(handler))
     response = await request_resilient(
         "resilient-ok",
         client,
@@ -164,13 +164,13 @@ async def test_request_resilient_opens_breaker_and_short_circuits_transport():
     def handler(request):
         nonlocal calls
         calls += 1
-        raise httpx.ConnectError("boom", request=request)
+        raise httpx2.ConnectError("boom", request=request)
 
-    client = create_client(_settings(), transport=httpx.MockTransport(handler))
+    client = create_client(_settings(), transport=httpx2.MockTransport(handler))
     settings = _settings(retries=0, breaker_failure_threshold=2)
 
     for _ in range(2):
-        with pytest.raises(httpx.ConnectError):
+        with pytest.raises(httpx2.ConnectError):
             await request_resilient(
                 "resilient-fail",
                 client,
@@ -208,12 +208,12 @@ async def test_exhausted_status_opens_breaker_and_failed_probe_reopens(
     def handler(request):
         nonlocal calls
         calls += 1
-        return httpx.Response(returned_status)
+        return httpx2.Response(returned_status)
 
     settings = _settings(retries=0, breaker_failure_threshold=1)
     name = f"exhausted-{status}"
     async with create_client(
-        settings, transport=httpx.MockTransport(handler)
+        settings, transport=httpx2.MockTransport(handler)
     ) as client:
 
         async def call():
@@ -221,13 +221,13 @@ async def test_exhausted_status_opens_breaker_and_failed_probe_reopens(
                 name, client, "GET", "https://example.invalid", settings=settings
             )
 
-        with pytest.raises(httpx.HTTPStatusError):
+        with pytest.raises(httpx2.HTTPStatusError):
             await call()
         with pytest.raises(CircuitOpenError):
             await call()
         assert calls == 1
         clock[0] += 1
-        with pytest.raises(httpx.HTTPStatusError):
+        with pytest.raises(httpx2.HTTPStatusError):
             await call()
         assert get_breaker(name).state == "open"
         assert calls == 2
@@ -241,7 +241,7 @@ async def test_exhausted_status_opens_breaker_and_failed_probe_reopens(
 async def test_nonretryable_status_keeps_response_for_provider_hint():
     settings = _settings(retries=0, breaker_failure_threshold=1)
     async with create_client(
-        settings, transport=httpx.MockTransport(lambda request: httpx.Response(403))
+        settings, transport=httpx2.MockTransport(lambda request: httpx2.Response(403))
     ) as client:
         response = await request_resilient(
             "forbidden-hint",
@@ -261,12 +261,12 @@ async def test_resilient_custom_retry_status_exhaustion_uses_same_policy():
     def handler(request):
         nonlocal calls
         calls += 1
-        return httpx.Response(418)
+        return httpx2.Response(418)
 
     async with create_client(
-        settings, transport=httpx.MockTransport(handler)
+        settings, transport=httpx2.MockTransport(handler)
     ) as client:
-        with pytest.raises(httpx.HTTPStatusError):
+        with pytest.raises(httpx2.HTTPStatusError):
             await request_resilient(
                 "custom-status",
                 client,

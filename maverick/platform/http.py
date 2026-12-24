@@ -10,7 +10,7 @@ import time
 from collections.abc import Awaitable, Callable
 from typing import Any, TypeVar
 
-import httpx
+import httpx2
 
 from maverick.platform.config import HttpSettings, get_platform_settings
 
@@ -171,7 +171,7 @@ class RateLimiter:
 
 
 async def request_with_retry(
-    client: httpx.AsyncClient,
+    client: httpx2.AsyncClient,
     method: str,
     url: str,
     *,
@@ -179,18 +179,18 @@ async def request_with_retry(
     backoff_base: float,
     retry_statuses: frozenset[int] | set[int] = _DEFAULT_RETRY_STATUSES,
     **kwargs: Any,
-) -> httpx.Response:
+) -> httpx2.Response:
     """Issue a request, retrying on named statuses and transport errors.
 
     Retries with exponential backoff (`backoff_base * 2**attempt`). When
     retries are exhausted, the last response is returned (not raised) if
     the failure was a retryable status; a transport error is re-raised.
     """
-    response: httpx.Response | None = None
+    response: httpx2.Response | None = None
     for attempt in range(retries + 1):
         try:
             response = await client.request(method, url, **kwargs)
-        except httpx.TransportError:
+        except httpx2.TransportError:
             if attempt >= retries:
                 raise
             await asyncio.sleep(backoff_base * 2**attempt)
@@ -209,12 +209,12 @@ async def request_with_retry(
 def create_client(
     settings: HttpSettings | None = None,
     *,
-    transport: httpx.AsyncBaseTransport | None = None,
-) -> httpx.AsyncClient:
-    """Build an `httpx.AsyncClient` configured from `HttpSettings`."""
+    transport: httpx2.AsyncBaseTransport | None = None,
+) -> httpx2.AsyncClient:
+    """Build an `httpx2.AsyncClient` configured from `HttpSettings`."""
     if settings is None:
         settings = HttpSettings()
-    return httpx.AsyncClient(timeout=settings.timeout_seconds, transport=transport)
+    return httpx2.AsyncClient(timeout=settings.timeout_seconds, transport=transport)
 
 
 _rate_limiters: dict[str, RateLimiter] = {}
@@ -229,14 +229,14 @@ def _get_rate_limiter(name: str, settings: HttpSettings) -> RateLimiter:
 
 async def request_resilient(
     name: str,
-    client: httpx.AsyncClient,
+    client: httpx2.AsyncClient,
     method: str,
     url: str,
     *,
     settings: HttpSettings | None = None,
     retry_statuses: frozenset[int] | set[int] = _DEFAULT_RETRY_STATUSES,
     **kwargs: Any,
-) -> httpx.Response:
+) -> httpx2.Response:
     """Rate-limited, circuit-broken, retrying request for a named dependency.
 
     The composed default for outbound calls: resolves `settings` (the
@@ -251,7 +251,7 @@ async def request_resilient(
     await _get_rate_limiter(name, resolved_settings).acquire()
     breaker = get_breaker(name, resolved_settings)
 
-    async def _attempt() -> httpx.Response:
+    async def _attempt() -> httpx2.Response:
         response = await request_with_retry(
             client,
             method,

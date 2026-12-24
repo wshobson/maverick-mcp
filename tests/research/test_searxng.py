@@ -1,11 +1,11 @@
 """Tests for `maverick.research.providers.searxng`. No network: every request is
-answered by an `httpx.MockTransport` handed to the provider."""
+answered by an `httpx2.MockTransport` handed to the provider."""
 
 from __future__ import annotations
 
 from typing import Any
 
-import httpx
+import httpx2
 import pytest
 
 from maverick.platform.config import HttpSettings
@@ -25,13 +25,13 @@ def _provider(handler: Any, **kwargs: Any) -> SearXNGProvider:
     return SearXNGProvider(
         "http://searx.local:8080/",
         http_settings=_FAST_HTTP,
-        transport=httpx.MockTransport(handler),
+        transport=httpx2.MockTransport(handler),
         **kwargs,
     )
 
 
-def _json(payload: dict[str, Any], status: int = 200) -> httpx.Response:
-    return httpx.Response(status, json=payload)
+def _json(payload: dict[str, Any], status: int = 200) -> httpx2.Response:
+    return httpx2.Response(status, json=payload)
 
 
 def test_time_range_mapping():
@@ -48,7 +48,7 @@ def test_time_range_mapping():
 async def test_search_sends_json_format_and_normalizes_results():
     captured: dict[str, Any] = {}
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         captured["path"] = request.url.path
         captured["params"] = dict(request.url.params)
         return _json(
@@ -104,7 +104,7 @@ async def test_search_sends_json_format_and_normalizes_results():
 
 
 async def test_search_defaults_missing_fields():
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         return _json({"results": [{"url": "https://example.com/x"}]})
 
     results = await _provider(handler).search("q")
@@ -127,7 +127,7 @@ async def test_search_defaults_missing_fields():
 
 
 async def test_search_truncates_to_num_results_and_content_length():
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         return _json(
             {
                 "results": [
@@ -146,7 +146,7 @@ async def test_search_truncates_to_num_results_and_content_length():
 async def test_search_omits_time_range_when_none():
     captured: dict[str, Any] = {}
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         captured["params"] = dict(request.url.params)
         return _json({"results": []})
 
@@ -156,8 +156,8 @@ async def test_search_omits_time_range_when_none():
 
 
 async def test_forbidden_explains_how_to_enable_json():
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(403, text="Forbidden")
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(403, text="Forbidden")
 
     provider = _provider(handler)
 
@@ -167,24 +167,24 @@ async def test_forbidden_explains_how_to_enable_json():
 
 
 async def test_non_json_body_is_reported_with_the_hint():
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, text="<html>search page</html>")
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(200, text="<html>search page</html>")
 
     with pytest.raises(WebSearchError, match="format=json"):
         await _provider(handler).search("q")
 
 
 async def test_other_http_errors_name_the_status():
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(404, text="nope")
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(404, text="nope")
 
     with pytest.raises(WebSearchError, match="HTTP 404"):
         await _provider(handler).search("q")
 
 
 async def test_transport_error_wraps_into_web_search_error():
-    def handler(request: httpx.Request) -> httpx.Response:
-        raise httpx.ConnectError("refused")
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        raise httpx2.ConnectError("refused")
 
     provider = _provider(handler)
 
@@ -197,10 +197,10 @@ async def test_transport_error_wraps_into_web_search_error():
 async def test_provider_disables_itself_after_repeated_failures():
     calls = 0
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         nonlocal calls
         calls += 1
-        raise httpx.ConnectError("refused")
+        raise httpx2.ConnectError("refused")
 
     provider = _provider(handler)
 
@@ -217,10 +217,10 @@ async def test_provider_disables_itself_after_repeated_failures():
 async def test_open_circuit_breaker_short_circuits_subsequent_calls():
     calls = 0
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         nonlocal calls
         calls += 1
-        raise httpx.ConnectError("refused")
+        raise httpx2.ConnectError("refused")
 
     settings = ResearchSettings(
         search_circuit_breaker_failure_threshold=1,
