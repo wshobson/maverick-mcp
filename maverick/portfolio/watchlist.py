@@ -46,13 +46,19 @@ from sqlalchemy import (
     Table,
     Text,
     delete,
+    func,
     insert,
     select,
 )
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from maverick.portfolio.types import WatchlistItemPayload, WatchlistPayload
+from maverick.portfolio.types import (
+    SYMBOL_WHITESPACE,
+    WatchlistItemPayload,
+    WatchlistPayload,
+    clean_symbol,
+)
 
 METADATA = MetaData()
 
@@ -151,11 +157,11 @@ def create_watchlist(
 def add_item(
     session: Session, watchlist_id: int, symbol: str, notes: str | None
 ) -> WatchlistItemPayload:
-    """Insert a new watchlist item row (`symbol` is uppercased, matching
-    legacy). No existence check on `watchlist_id` and no dedup on
-    `(watchlist_id, symbol)` -- matches legacy: repeat calls for the same
-    symbol create additional rows."""
-    symbol = symbol.upper()
+    """Insert a new watchlist item row (`symbol` through `clean_symbol`). No
+    existence check on `watchlist_id` and no dedup on `(watchlist_id, symbol)`
+    -- matches legacy: repeat calls for the same symbol create additional
+    rows."""
+    symbol = clean_symbol(symbol)
     added_at = datetime.now(UTC)
     result = cast(
         CursorResult,
@@ -179,17 +185,25 @@ def add_item(
 
 
 def remove_item(session: Session, watchlist_id: int, symbol: str) -> bool:
-    """Delete every row matching `(watchlist_id, symbol.upper())`. Returns
-    whether any row was removed."""
+    """Delete every row for the symbol, ignoring case and outer whitespace.
+    Returns whether any row was removed.
+
+    Older versions saved symbols with the whitespace they were given, even
+    blank ones. Nothing else can delete those rows, so stored symbols are
+    trimmed here too, and a blank symbol is an error only when no row has it.
+    """
+    symbol = symbol.strip().upper()
     result = cast(
         CursorResult,
         session.execute(
             delete(WATCHLIST_ITEMS).where(
                 WATCHLIST_ITEMS.c.watchlist_id == watchlist_id,
-                WATCHLIST_ITEMS.c.symbol == symbol.upper(),
+                func.trim(WATCHLIST_ITEMS.c.symbol, SYMBOL_WHITESPACE) == symbol,
             )
         ),
     )
+    if result.rowcount == 0:
+        clean_symbol(symbol)  # raises when it is blank
     return result.rowcount > 0
 
 

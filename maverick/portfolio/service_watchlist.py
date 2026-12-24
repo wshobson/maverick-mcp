@@ -58,6 +58,8 @@ async def create_watchlist(
     name: str,
     description: str | None,
 ) -> WatchlistPayload:
+    if not name.strip():
+        raise ValueError("name must not be blank")
     await _ensure_watchlist_schema(engine)
 
     def _write() -> WatchlistPayload:
@@ -101,7 +103,7 @@ async def remove_item(
 
     removed = await asyncio.to_thread(_write)
     return WatchlistRemoveResult(
-        watchlist_id=watchlist_id, symbol=symbol.upper(), removed=removed
+        watchlist_id=watchlist_id, symbol=symbol.strip().upper(), removed=removed
     )
 
 

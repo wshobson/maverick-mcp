@@ -42,13 +42,19 @@ from sqlalchemy import (
     String,
     Table,
     Text,
+    func,
     insert,
     select,
     update,
 )
 from sqlalchemy.orm import Session
 
-from maverick.portfolio.types import JournalEntryPayload, StrategyPerformancePayload
+from maverick.portfolio.types import (
+    SYMBOL_WHITESPACE,
+    JournalEntryPayload,
+    StrategyPerformancePayload,
+    clean_symbol,
+)
 
 METADATA = MetaData()
 
@@ -145,13 +151,13 @@ def insert_trade(
     tags: list[str],
     notes: str | None,
 ) -> JournalEntryPayload:
-    """Insert a new open trade row (`symbol` uppercased, `side` lowercased --
-    matches legacy `JournalService.add_trade`)."""
+    """Insert a new open trade row (`symbol` through `clean_symbol`, `side`
+    lowercased)."""
     result = cast(
         CursorResult,
         session.execute(
             insert(JOURNAL_ENTRIES).values(
-                symbol=symbol.upper(),
+                symbol=clean_symbol(symbol),
                 side=side.lower(),
                 entry_price=float(entry_price),
                 shares=float(shares),
@@ -210,11 +216,16 @@ def read_trades(
     session: Session, symbol: str | None, status: str | None
 ) -> list[JournalEntryPayload]:
     """Query journal entries by `symbol`/`status`, newest-entry-date first.
+    Stored symbols are trimmed to compare, because older versions saved the
+    whitespace they were given.
     No `limit` here and no `strategy_tag` filter -- matches legacy: both
     are applied in Python by the caller, after this full result set."""
     query = select(JOURNAL_ENTRIES)
     if symbol is not None:
-        query = query.where(JOURNAL_ENTRIES.c.symbol == symbol.upper())
+        query = query.where(
+            func.trim(JOURNAL_ENTRIES.c.symbol, SYMBOL_WHITESPACE)
+            == clean_symbol(symbol)
+        )
     if status is not None:
         query = query.where(JOURNAL_ENTRIES.c.status == status)
     query = query.order_by(JOURNAL_ENTRIES.c.entry_date.desc())

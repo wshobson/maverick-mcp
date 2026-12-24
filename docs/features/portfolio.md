@@ -233,6 +233,11 @@ changing the trade. A closed trade cannot be closed again. In the add, close,
 and review tool results, `status` is the call's result (`success` or `error`)
 and `trade_status` is the trade's own `open` or `closed` state.
 
+A journal symbol is trimmed and stored in upper case, and a blank one is
+rejected. The same rule applies to watchlist symbols. Neither is changed in any
+other way, so `BRK.B` and `BRK-B` are different symbols in both. Rows that an
+older version saved with whitespace around the symbol are still found.
+
 Unit prices keep sub-cent precision within the existing Float storage limits.
 The service calculates profit or loss with `Decimal` and rounds the final
 amount to cents using half-up rounding. For example, 10,000 long shares entered
@@ -292,3 +297,6 @@ An empty database returns an empty list.
 `portfolio_watchlist_brief` returns success with no items for an existing empty
 watchlist. An unknown ID returns an error before fetching quotes, so a client
 can distinguish a missing list from an empty one.
+
+A watchlist name must not be blank. Symbols follow the same rule as journal
+symbols: trimmed, stored in upper case, and rejected when blank.

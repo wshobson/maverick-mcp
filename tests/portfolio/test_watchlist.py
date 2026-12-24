@@ -5,8 +5,10 @@ ported verbatim from the legacy schema). Uses a tmp SQLite database per
 test, matching `tests/portfolio/test_data.py`'s pattern.
 """
 
+from datetime import UTC, datetime
+
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import func, insert, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 
@@ -37,6 +39,14 @@ def factory(tmp_path):
     engine = create_engine_from_settings(settings)
     ensure_schema(engine, METADATA)
     return sessionmaker(bind=engine)
+
+
+@pytest.fixture
+def postgres_factory(portfolio_postgres_url):
+    engine = create_engine_from_settings(DatabaseSettings(url=portfolio_postgres_url))
+    ensure_schema(engine, METADATA)
+    yield sessionmaker(bind=engine)
+    engine.dispose()
 
 
 # -- create_watchlist ---------------------------------------------------
@@ -248,6 +258,32 @@ def test_remove_item_removes_all_duplicate_rows_for_that_symbol(factory):
     assert removed is True
     with session_scope(factory) as session:
         assert read_items(session, watchlist_id) == []
+
+
+@pytest.mark.parametrize(
+    "database",
+    ["factory", pytest.param("postgres_factory", marks=pytest.mark.integration)],
+)
+@pytest.mark.parametrize("stored", [" AAPL ", "AAPL\n", "\tAAPL", "AAPL"])
+def test_remove_item_finds_a_row_stored_before_symbols_were_trimmed(
+    request, database, stored
+):
+    factory = request.getfixturevalue(database)
+    old = {"watchlist_id": 1, "added_at": datetime.now(UTC)}
+    with session_scope(factory) as session:
+        session.execute(
+            insert(WATCHLIST_ITEMS),
+            [{**old, "symbol": stored}, {**old, "symbol": " "}],
+        )
+    with session_scope(factory) as session:
+        assert remove_item(session, 1, "aapl") is True
+        assert [item.symbol for item in read_items(session, 1)] == [" "]
+        # A blank symbol is otherwise an error, but no other tool can delete
+        # a blank row that an older version saved.
+        assert remove_item(session, 1, "") is True
+        assert read_items(session, 1) == []
+        with pytest.raises(ValueError, match="blank"):
+            remove_item(session, 1, "")
 
 
 def test_remove_item_only_removes_from_target_watchlist(factory):

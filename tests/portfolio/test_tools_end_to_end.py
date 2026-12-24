@@ -38,7 +38,7 @@ def call(tmp_path, market_data):
     mcp = FastMCP("portfolio")
     tools.register(mcp)
 
-    async def _call(name: str, **arguments: Any) -> dict[str, Any]:
+    async def _call(name: str, /, **arguments: Any) -> dict[str, Any]:
         async with Client(mcp) as client:
             return (await client.call_tool(f"portfolio_{name}", arguments)).data
 
@@ -228,3 +228,45 @@ async def test_journal_limit_below_one_is_rejected(call, value):
         "error": f"limit must be 1 or more, got {value}",
     }
     assert (await call("journal_list_trades", limit=1))["count"] == 1
+
+
+# -- watchlist and journal symbols, and watchlist names -------------------
+
+
+async def test_symbols_are_trimmed_and_keep_their_class_share_spelling(call):
+    watchlist = (await call("watchlist_create", name="Tech"))["id"]
+    for symbol, stored in ((" aapl\n", "AAPL"), ("brk-b ", "BRK-B"), ("bf.b", "BF.B")):
+        item = await call("watchlist_add", watchlist_id=watchlist, symbol=symbol)
+        trade = await call(
+            "journal_add_trade", symbol=symbol, side="long", entry_price=1, shares=1
+        )
+        assert (item["symbol"], trade["symbol"]) == (stored, stored)
+        listed = await call("journal_list_trades", symbol=f" {symbol} ")
+        assert [t["id"] for t in listed["trades"]] == [trade["id"]]
+
+    removed = await call("watchlist_remove", watchlist_id=watchlist, symbol="\tAapl ")
+    assert (removed["symbol"], removed["removed"]) == ("AAPL", True)
+    brief = await call("watchlist_brief", watchlist_id=watchlist)
+    assert [item["symbol"] for item in brief["items"]] == ["BRK-B", "BF.B"]
+
+
+@pytest.mark.parametrize("blank", ["", " \n\t"])
+async def test_blank_symbols_and_names_are_rejected_without_writing(call, blank):
+    watchlist = (await call("watchlist_create", name="Tech"))["id"]
+    trade = {"side": "long", "entry_price": 1, "shares": 1}
+    for tool, arguments in (
+        ("watchlist_add", {"watchlist_id": watchlist, "symbol": blank}),
+        ("watchlist_remove", {"watchlist_id": watchlist, "symbol": blank}),
+        ("journal_add_trade", {"symbol": blank, **trade}),
+        ("journal_list_trades", {"symbol": blank}),
+    ):
+        result = await call(tool, **arguments)
+        assert result == {"status": "error", "error": "symbol must not be blank"}
+    assert await call("watchlist_create", name=blank) == {
+        "status": "error",
+        "error": "name must not be blank",
+    }
+
+    assert (await call("watchlist_list"))["count"] == 1
+    assert (await call("watchlist_brief", watchlist_id=watchlist))["count"] == 0
+    assert (await call("journal_list_trades"))["count"] == 0

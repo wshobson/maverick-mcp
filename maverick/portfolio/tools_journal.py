@@ -69,11 +69,11 @@ async def portfolio_journal_add_trade(
     Returns the saved trade. Keep its `id` for portfolio_journal_close_trade.
     `trade_status` is "open"; `status` is only the result of this call. Every call
     logs another trade, and no tool can edit or delete one, so confirm the details
-    first. The symbol is not checked. Writes only to the local database.
+    first. Nothing checks that the symbol exists. Writes only to the local database.
 
     Args:
-        symbol: Stock or ETF symbol, without spaces, for example AAPL. Saved in upper
-            case.
+        symbol: Stock or ETF symbol, for example AAPL. Saved in upper case, without
+            spaces around it. A blank one returns an error.
         side: "long" or "short". Upper or lower case both work.
         entry_price: Price per share at entry, above 0.
         shares: Number of shares, above 0, also for a short trade. Fractions are
@@ -176,8 +176,8 @@ async def portfolio_journal_list_trades(
     error. Reads only the local database.
 
     Args:
-        symbol: Return only this symbol. Upper or lower case both work. Default: every
-            symbol.
+        symbol: Return only this symbol, spelled as it was logged, so BRK.B does not
+            find BRK-B. Upper or lower case both work. Default: every symbol.
         status: "open" or "closed", in lower case. Any other value matches nothing.
             Default: both.
         strategy_tag: Return only trades with this tag, matched exactly, including
