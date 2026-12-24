@@ -719,6 +719,37 @@ async def test_parse_strategy_reports_llm_method_on_success(monkeypatch):
     assert result["strategy"]["strategy_type"] == "macd"
 
 
+@pytest.mark.parametrize(
+    ("parsed", "reason"),
+    [
+        (
+            {"strategy_type": "sma_cross", "parameters": {"fast_period": 15}},
+            "missing parameters: slow_period",
+        ),
+        (
+            {"strategy_type": "ichimoku", "parameters": {"period": 9}},
+            "unknown strategy type 'ichimoku'",
+        ),
+    ],
+)
+async def test_parse_strategy_says_why_an_incomplete_parse_failed(
+    monkeypatch, parsed, reason
+):
+    async def _parsed(self, description):
+        return {**parsed, "method": "llm"}
+
+    monkeypatch.setattr(
+        "maverick.backtesting.strategies.parser.StrategyParser.parse_with_llm", _parsed
+    )
+
+    result = await tools.backtesting_parse_strategy("anything")
+
+    assert result["success"] is False
+    assert result["strategy"] == parsed
+    assert reason in result["message"]
+    assert "using defaults" not in result["message"]
+
+
 async def test_parse_strategy_error_payload_on_unexpected_exception(monkeypatch):
     def _raise_unexpected(_self, _description):
         raise RuntimeError("boom")

@@ -23,6 +23,7 @@ No `config`/`types` import is actually needed by this module (the grids are plai
 import numpy as np
 
 _SUPPORTED_STRATEGIES = ("sma_cross", "rsi", "macd", "bollinger", "momentum")
+_LEVELS = ("coarse", "medium", "fine")
 
 
 def generate_param_grid(
@@ -38,8 +39,14 @@ def generate_param_grid(
         Parameter grid for `engine.optimize_parameters`.
 
     Raises:
-        ValueError: `strategy_type` is not one of the 5 legacy-supported types.
+        ValueError: `strategy_type` is not one of the 5 legacy-supported types,
+            or `optimization_level` is not one of `_LEVELS`.
     """
+    if optimization_level not in _LEVELS:
+        raise ValueError(
+            f"Unknown optimization_level {optimization_level!r}. "
+            f"Use one of: {', '.join(_LEVELS)}"
+        )
     if strategy_type == "sma_cross":
         return _sma_param_grid(optimization_level)
     elif strategy_type == "rsi":

@@ -399,6 +399,8 @@ class MarketRegimeAnalysis(BaseModel):
     # the name is kept for backward compatibility (see
     # `MarketRegimeDetector`'s docstring).
     method: str
+    # Why the requested method was not used, or `None` when it was.
+    note: str | None = None
     n_regimes: int
     regime_names: dict[int, str]
     current_regime: int

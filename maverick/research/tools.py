@@ -31,9 +31,12 @@ from __future__ import annotations
 
 import importlib.util
 import logging
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Annotated, Any, get_args
 
 from fastmcp import FastMCP
+from pydantic import Field
+
+from maverick.research.types import Persona, ResearchDepth
 
 if TYPE_CHECKING:
     from maverick.research.service import ResearchService  # noqa: F401
@@ -43,6 +46,15 @@ __all__ = ["configure", "register"]
 logger = logging.getLogger(__name__)
 
 _ANNOTATIONS = {"read_only_hint": True, "open_world_hint": True}
+
+# The schema lists the allowed values and does not check them: the service does, so a
+# wrong one returns the usual error payload and any letter case works.
+_Persona = Annotated[str, Field(json_schema_extra={"enum": [*get_args(Persona)]})]
+_Scope = Annotated[str, Field(json_schema_extra={"enum": [*get_args(ResearchDepth)]})]
+_Timeframe = Annotated[
+    str,
+    Field(json_schema_extra={"enum": ["1d", "7d", "1w", "30d", "1m", "3m", "1y"]}),
+]
 
 _service: ResearchService | None = None
 
@@ -68,10 +80,10 @@ def _require_service() -> ResearchService:
 
 async def research_run_comprehensive(
     query: str,
-    persona: str | None = None,
-    research_scope: str | None = None,
+    persona: _Persona | None = None,
+    research_scope: _Scope | None = None,
     max_sources: int | None = None,
-    timeframe: str | None = None,
+    timeframe: _Timeframe | None = None,
 ) -> dict[str, Any]:
     """Research a financial topic on the web and write a summary with sources.
 
@@ -96,19 +108,23 @@ async def research_run_comprehensive(
     Args:
         query: Topic or question in plain words, for example "AI chip demand".
         persona: Investor viewpoint for judging and summarizing sources:
-            "conservative", "moderate", "aggressive", or "day_trader". Default
-            "moderate", which is also used for any other value.
-            "day_trader" adds 5 searches and up to 10 model calls.
+            "conservative", "moderate", "aggressive", or "day_trader". Any other
+            value is an error. Default "moderate".
+            "day_trader" adds 5 searches for news and sentiment, with up to 10 more
+            sources and model calls.
         research_scope: Depth and time limit: "basic" (1 search, up to 3 sources, 2
             minutes), "standard" (2, 5, 4 minutes), "comprehensive" (3, 10, 6
-            minutes), or "exhaustive" (5, 15, 10 minutes). Default "standard", which
-            is also used for any other value.
-        max_sources: Has no effect on the search. `research_scope` sets the number
-            of sources, and this value is only repeated in the metadata.
+            minutes), or "exhaustive" (5, 15, 10 minutes). Any other value is an
+            error. Default "standard".
+        max_sources: Most sources to read, 1 or more, to lower the cost. It counts
+            the extra "day_trader" sources too, and those searches do not run if
+            there is no room left. It cannot raise the number that `research_scope`
+            sets. If omitted, only `research_scope` and `persona` set the number.
         timeframe: How recently sources were published: "1d", "1w", "1m", "3m", or
-            "1y" ("7d" and "30d" also work). Any other value is an error. Some search
-            providers cannot apply "3m". If omitted, the metadata says "1m", but some
-            search providers then search all dates.
+            "1y" ("7d" and "30d" also work). Any other value is an error. If omitted,
+            some search providers cover all dates and others the last month, and some
+            cannot apply "3m". `timeframe` in the metadata names the window that was
+            used, or is null when all dates were searched.
     """
     try:
         service = _require_service()
@@ -129,11 +145,12 @@ async def research_run_comprehensive(
 async def research_analyze_company(
     symbol: str,
     include_competitive_analysis: bool = False,
-    persona: str | None = None,
+    persona: _Persona | None = None,
 ) -> dict[str, Any]:
     """Research one company on the web and write an investor summary with sources.
 
-    A language model reads up to 5 sources. Returns `company_analysis`
+    A language model reads up to 5 sources, or 10 with
+    `include_competitive_analysis` or the "day_trader" persona. Returns `company_analysis`
     (`investment_summary`, up to 5 key insights, up to 3 themes, sentiment as
     bullish, bearish, or neutral, and a confidence score from 0 to 1) and
     `citations` with links.
@@ -156,14 +173,14 @@ async def research_analyze_company(
         symbol: Stock symbol, for example AAPL. It is used as a search term and is
             not checked, so a wrong symbol gives poor sources, not an error.
         include_competitive_analysis: True adds 5 searches about competitors and
-            market share, and up to 5 model calls. Points from the main sources are
-            listed first, so competitor points appear only if there is room. Default
-            False.
+            market share, with up to 5 more sources and model calls. They count as
+            much as the main sources in the summary, the sentiment, and the listed
+            points. Default False.
         persona: Investor viewpoint for judging and summarizing sources:
-            "conservative", "moderate", "aggressive", or "day_trader". Default
-            "moderate", which is also used for any other value.
-            "day_trader" adds 5 searches and up to 10 model calls, unless
-            `include_competitive_analysis` is True.
+            "conservative", "moderate", "aggressive", or "day_trader". Any other
+            value is an error. Default "moderate".
+            "day_trader" adds 5 searches for news and sentiment, with up to 5 more
+            sources and model calls, unless `include_competitive_analysis` is True.
     """
     try:
         service = _require_service()
@@ -181,8 +198,8 @@ async def research_analyze_company(
 
 async def research_analyze_sentiment(
     topic: str,
-    timeframe: str | None = None,
-    persona: str | None = None,
+    timeframe: _Timeframe | None = None,
+    persona: _Persona | None = None,
 ) -> dict[str, Any]:
     """Judge if recent web coverage of a topic is bullish, bearish, or neutral.
 
@@ -191,13 +208,13 @@ async def research_analyze_sentiment(
     and up to 3 themes, and `citations` with links.
 
     Use it for a quick view of the mood around a stock, sector, or theme. The
-    direction rests on at most 3 sources and reflects what was written, not prices
+    direction rests on up to 8 sources and reflects what was written, not prices
     or trading data. For a fuller report use research_run_comprehensive, and for
     analysts' ratings and price targets use market_data_get_analyst_ratings.
 
     Needs a web search provider and a language model provider set up on the server.
     If either is missing, it searches nothing and returns `error_type`
-    "not_configured" with what to set. Each run makes 6 searches and up to 14
+    "not_configured" with what to set. Each run makes 6 searches and up to 9
     model calls and stops after 2 minutes. Model calls, and searches on a paid
     provider, are billed to the user's own account, and a repeat costs the same again.
     `error_type` "insufficient_evidence" means that it found no usable source, not
@@ -208,11 +225,12 @@ async def research_analyze_sentiment(
         topic: Stock, sector, or theme in plain words, for example "semiconductor
             stocks".
         timeframe: How recently sources were published: "1d", "1w", "1m", "3m", or
-            "1y" ("7d" and "30d" also work). Any other value is an error. Some search
-            providers cannot apply "3m". Default "1w".
+            "1y" ("7d" and "30d" also work). Any other value is an error. Default "1w".
+            Some search providers cannot apply "3m"; `timeframe` in the metadata is
+            then null, because all dates were searched.
         persona: Investor viewpoint for judging and summarizing sources:
-            "conservative", "moderate", "aggressive", or "day_trader". Default
-            "moderate", which is also used for any other value.
+            "conservative", "moderate", "aggressive", or "day_trader". Any other
+            value is an error. Default "moderate".
     """
     try:
         service = _require_service()

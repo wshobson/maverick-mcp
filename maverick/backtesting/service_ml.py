@@ -25,13 +25,17 @@ from maverick.backtesting.config import BacktestingSettings
 from maverick.backtesting.service_support import (
     SimpleMovingAverageStrategy,
     TemplateStrategy,
+    in_worker_thread,
     resolve_dates,
     to_simple_metrics,
 )
 from maverick.backtesting.service_walk_forward import _WalkForwardMixin
 from maverick.backtesting.strategies.base import Strategy
 from maverick.backtesting.strategies.ml.adaptive import AdaptiveStrategy
-from maverick.backtesting.strategies.ml.ensemble import StrategyEnsemble
+from maverick.backtesting.strategies.ml.ensemble import (
+    WEIGHTING_METHODS,
+    StrategyEnsemble,
+)
 from maverick.backtesting.strategies.ml.ml_predictor import MLPredictor
 from maverick.backtesting.strategies.ml.regime_aware import RegimeAwareStrategy
 from maverick.backtesting.strategies.ml.regime_detector import MarketRegimeDetector
@@ -103,13 +107,14 @@ class _ExtendedBacktestingMixin(_WalkForwardMixin):
                     n_estimators=n_estimators,
                     max_depth=max_depth,
                 )
-                training_metrics = ml_strategy.train(train_data)
+                training_metrics = await in_worker_thread(ml_strategy.train, train_data)
             elif strategy_type in ("adaptive", "online_learning"):
                 base = SimpleMovingAverageStrategy()
                 ml_strategy = AdaptiveStrategy(
                     base,
                     learning_rate=learning_rate,
                     adaptation_method=adaptation_method,
+                    random_state=42,
                 )
                 training_metrics = {
                     "adaptation_method": adaptation_method,
@@ -135,13 +140,22 @@ class _ExtendedBacktestingMixin(_WalkForwardMixin):
                     ),
                 }
                 ml_strategy = RegimeAwareStrategy(bases_by_regime)
-                ml_strategy.fit_regime_detector(train_data)
+                await in_worker_thread(ml_strategy.fit_regime_detector, train_data)
                 training_metrics = {"n_regimes": len(bases_by_regime)}
             else:
                 raise ValueError(f"Unsupported ML strategy type: {strategy_type}")
 
-            entries, exits = ml_strategy.generate_signals(test_data)
-            full_result = engine.run_backtest(
+            # The adaptive strategy tunes itself on earlier prices only, so it walks
+            # through the training days too; every strategy trades only the test days.
+            adaptive = isinstance(ml_strategy, AdaptiveStrategy)
+            entries, exits = (
+                signals.iloc[-len(test_data) :]
+                for signals in await in_worker_thread(
+                    ml_strategy.generate_signals, frame if adaptive else test_data
+                )
+            )
+            full_result = await in_worker_thread(
+                engine.run_backtest,
                 test_data,
                 entries,
                 exits,
@@ -169,6 +183,10 @@ class _ExtendedBacktestingMixin(_WalkForwardMixin):
             get_ra = getattr(ml_strategy, "get_regime_analysis", None)
             if get_ra is not None:
                 ml_metrics["regime_analysis"] = get_ra()
+            if adaptive:
+                ml_metrics["final_parameters"] = ml_strategy.usable_parameters(
+                    ml_strategy.base_strategy.parameters
+                )
             get_sw = getattr(ml_strategy, "get_strategy_weights", None)
             if get_sw is not None:
                 ml_metrics["strategy_weights"] = get_sw()
@@ -211,8 +229,11 @@ class _ExtendedBacktestingMixin(_WalkForwardMixin):
                 max_depth=max_depth,
                 min_samples_split=min_samples_split,
             )
-            training_metrics = predictor.train(
-                frame, target_periods=target_periods, return_threshold=return_threshold
+            training_metrics = await in_worker_thread(
+                predictor.train,
+                frame,
+                target_periods=target_periods,
+                return_threshold=return_threshold,
             )
 
             return MLTrainingResult(
@@ -252,31 +273,41 @@ class _ExtendedBacktestingMixin(_WalkForwardMixin):
                     f"{lookback_period + 50} data points)"
                 )
 
+            if n_regimes < 2:
+                raise ValueError("n_regimes must be at least 2")
+
             detector = MarketRegimeDetector(
                 method=method, n_regimes=n_regimes, lookback_period=lookback_period
             )
-            detector.fit_regimes(frame)
 
-            regime_history: list[RegimeHistoryEntry] = []
-            for i in range(lookback_period, len(frame)):
-                window = frame.iloc[i - lookback_period : i + 1]
-                regime = detector.detect_current_regime(window)
-                probs = detector.get_regime_probabilities(window)
-                regime_history.append(
-                    RegimeHistoryEntry(
-                        date=frame.index[i].strftime("%Y-%m-%d"),
-                        regime=int(regime),
-                        probabilities=probs.tolist(),
+            def _classify_days() -> list[RegimeHistoryEntry]:
+                history: list[RegimeHistoryEntry] = []
+                for i in range(lookback_period, len(frame)):
+                    window = frame.iloc[i - lookback_period : i + 1]
+                    regime = detector.detect_current_regime(window)
+                    probs = detector.get_regime_probabilities(window)
+                    history.append(
+                        RegimeHistoryEntry(
+                            date=frame.index[i].strftime("%Y-%m-%d"),
+                            regime=int(regime),
+                            probabilities=probs.tolist(),
+                        )
                     )
-                )
+                return history
+
+            await in_worker_thread(detector.fit_regimes, frame)
+            regime_history = await in_worker_thread(_classify_days)
 
             regimes = [r.regime for r in regime_history]
-            regime_counts = {i: regimes.count(i) for i in range(n_regimes)}
+            regime_count = detector.regime_count
+            regime_counts = {i: regimes.count(i) for i in range(regime_count)}
             regime_percentages = {
                 k: (v / len(regimes)) * 100 for k, v in regime_counts.items()
             }
 
-            regime_durations: dict[int, list[int]] = {i: [] for i in range(n_regimes)}
+            regime_durations: dict[int, list[int]] = {
+                i: [] for i in range(regime_count)
+            }
             current_regime = regimes[0]
             duration = 1
             for regime in regimes[1:]:
@@ -296,13 +327,14 @@ class _ExtendedBacktestingMixin(_WalkForwardMixin):
                 symbol=symbol,
                 analysis_period=f"{start} to {end}",
                 method=detector.method,  # what was used; fit_regimes may fall back
-                n_regimes=n_regimes,
-                # Hardcoded regardless of n_regimes -- a legacy quirk, preserved verbatim.
-                regime_names={
-                    0: "Bear/Declining",
-                    1: "Sideways/Uncertain",
-                    2: "Bull/Trending",
-                },
+                note=(
+                    f"Method {method!r} was not used: {detector.fallback_reason}. "
+                    "The fixed threshold rules were used instead."
+                    if detector.fallback_reason
+                    else None
+                ),
+                n_regimes=regime_count,
+                regime_names=detector.regime_names,
                 current_regime=regimes[-1] if regimes else 1,
                 regime_counts=regime_counts,
                 regime_percentages=regime_percentages,
@@ -327,6 +359,11 @@ class _ExtendedBacktestingMixin(_WalkForwardMixin):
         initial_capital: float = 10000.0,
     ) -> EnsembleBacktestResult:
         async def _impl() -> EnsembleBacktestResult:
+            if weighting_method not in WEIGHTING_METHODS:
+                raise ValueError(
+                    f"Unknown weighting_method {weighting_method!r}. "
+                    f"Use one of: {', '.join(WEIGHTING_METHODS)}"
+                )
             strategy_list = base_strategies or ["sma_cross", "rsi", "macd"]
             start, end = resolve_dates(start_date, end_date, default_days=365)
 
@@ -367,8 +404,11 @@ class _ExtendedBacktestingMixin(_WalkForwardMixin):
                     )
                     continue
                 try:
-                    entries, exits = ensemble.generate_signals(frame)
-                    full_result = engine.run_backtest(
+                    entries, exits = await in_worker_thread(
+                        ensemble.generate_signals, frame
+                    )
+                    full_result = await in_worker_thread(
+                        engine.run_backtest,
                         frame,
                         entries,
                         exits,

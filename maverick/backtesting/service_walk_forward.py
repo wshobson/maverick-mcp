@@ -15,6 +15,7 @@ from maverick.backtesting.config import BacktestingSettings
 from maverick.backtesting.service_support import (
     WALK_FORWARD_OPTIMIZATION_WINDOW_DAYS,
     generate_wf_summary,
+    in_worker_thread,
     resolve_dates,
     signal_fn_for,
 )
@@ -59,7 +60,8 @@ class _WalkForwardMixin:
 
                 opt_frame = await self._fetch_frame(symbol, opt_start, opt_end)
                 grid = optimization.generate_param_grid(strategy, "coarse")
-                opt_result = engine.optimize_parameters(
+                opt_result = await in_worker_thread(
+                    engine.optimize_parameters,
                     opt_frame,
                     signal_fn_for(strategy),
                     grid,
@@ -77,10 +79,14 @@ class _WalkForwardMixin:
 
                 if test_start < test_end:
                     test_frame = await self._fetch_frame(symbol, test_start, test_end)
-                    entries, exits = signal_dispatch.generate_signals(
-                        test_frame, strategy, best_params
+                    entries, exits = await in_worker_thread(
+                        signal_dispatch.generate_signals,
+                        test_frame,
+                        strategy,
+                        best_params,
                     )
-                    test_result = engine.run_backtest(
+                    test_result = await in_worker_thread(
+                        engine.run_backtest,
                         test_frame,
                         entries,
                         exits,

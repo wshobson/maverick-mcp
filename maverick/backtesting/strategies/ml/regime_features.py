@@ -15,6 +15,41 @@ from pandas import DataFrame
 logger = logging.getLogger(__name__)
 
 
+# An average daily move inside this band is sideways, for the threshold rules and
+# for naming fitted clusters alike.
+TREND_THRESHOLD = 0.001
+THRESHOLD_NAMES = ("Bear/Declining", "Sideways/Uncertain", "Bull/Trending")
+
+
+def name_from_statistics(stats: list[tuple[float, float]]) -> dict[int, str]:
+    """Name regimes from their (mean daily return, daily volatility) pairs.
+
+    The mean return gives the direction. Regimes with the same direction are told
+    apart by their yearly volatility.
+    """
+    labels = [
+        THRESHOLD_NAMES[int(mean > TREND_THRESHOLD) - int(mean < -TREND_THRESHOLD) + 1]
+        for mean, _ in stats
+    ]
+    return {
+        number: label
+        if labels.count(label) == 1
+        else f"{label} ({volatility * np.sqrt(252):.1%} volatility)"
+        for number, (label, (_, volatility)) in enumerate(
+            zip(labels, stats, strict=True)
+        )
+    }
+
+
+def mean_return_column(lookback_period: int) -> int:
+    """Column of the mean daily return over the longest window the lookback fills.
+
+    `extract_regime_features` starts with (mean, std, skew, kurtosis) of the daily
+    returns over 5, 10 and 20 days, so the volatility is the next column.
+    """
+    return 8 if lookback_period >= 20 else 4 if lookback_period >= 10 else 0
+
+
 def extract_regime_features(data: DataFrame) -> np.ndarray:
     """Extract robust features for regime detection.
 

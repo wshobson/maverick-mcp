@@ -5,7 +5,7 @@ module put `MarketRegimeDetector` and `RegimeAwareStrategy` (now
 `regime_aware.py`, imports `MarketRegimeDetector` from here) in one 899-line
 file, over this repo's 500-line-per-module cap. `extract_regime_features`
 moved to the standalone `regime_features.py` (it never referenced `self`);
-this class now delegates to it. No behavior changed by any of these moves.
+this class now delegates to it.
 
 One new seam, disclosed per the Task 6 determinism rule:
 `MarketRegimeDetector` gained a trailing `random_state: int | None = None`
@@ -29,7 +29,13 @@ from sklearn.cluster import KMeans
 from sklearn.mixture import GaussianMixture
 from sklearn.preprocessing import StandardScaler
 
-from .regime_features import extract_regime_features
+from .regime_features import (
+    THRESHOLD_NAMES,
+    TREND_THRESHOLD,
+    extract_regime_features,
+    mean_return_column,
+    name_from_statistics,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -44,7 +50,11 @@ class MarketRegimeDetector:
     the "hmm" label for backward compatibility with existing callers/tool
     schemas. `method="kmeans"` is genuine k-means clustering;
     `method="threshold"` is a zero-model rule-based classifier on trend slope
-    and volatility (see `detect_regime_threshold`)."""
+    and volatility (see `detect_regime_threshold`).
+
+    The estimators list their clusters in an arbitrary order. `fit_regimes`
+    numbers them by mean return, so 0 is always the weakest regime and the last
+    number the strongest, and names them from the same statistics."""
 
     def __init__(
         self,
@@ -79,10 +89,40 @@ class MarketRegimeDetector:
             np.random.default_rng(random_state) if random_state is not None else None
         )
 
+        # Raw cluster index for each regime number, weakest mean return first.
+        self._cluster_order: list[int] = list(range(n_regimes))
+        self.fallback_reason: str | None = None
+
         # Initialize detection model
         self.model = None
         self.is_fitted = False
+        self.regime_names = self._threshold_names()
         self._initialize_model()
+
+    @property
+    def regime_count(self) -> int:
+        """Number of regimes in use: the threshold rules know at most three."""
+        return min(self.n_regimes, 3) if self.method == "threshold" else self.n_regimes
+
+    def _threshold_names(self) -> dict[int, str]:
+        if self.n_regimes == 2:
+            return {0: THRESHOLD_NAMES[0], 1: "Sideways or Bull"}
+        return dict(enumerate(THRESHOLD_NAMES))
+
+    def _number_clusters(self) -> None:
+        """Order and name the fitted clusters by mean return, then volatility."""
+        centers = getattr(
+            self.model, "means_" if self.method == "hmm" else "cluster_centers_"
+        )
+        column = mean_return_column(self.lookback_period)
+        # Undo the scaling to read each cluster's average return and volatility.
+        stats = self.scaler.inverse_transform(centers)[:, column : column + 2]
+        self._cluster_order = sorted(
+            range(self.n_regimes), key=lambda c: (stats[c][0], -stats[c][1])
+        )
+        self.regime_names = name_from_statistics(
+            [(stats[c][0], stats[c][1]) for c in self._cluster_order]
+        )
 
     def _initialize_model(self):
         """Initialize regime detection model with better configurations."""
@@ -135,7 +175,8 @@ class MarketRegimeDetector:
             data: Price data
 
         Returns:
-            Regime label (0: bear/declining, 1: sideways, 2: bull/trending)
+            Regime label (0: bear/declining, 1: sideways, 2: bull/trending).
+            With two regimes, 1 is everything that is not declining.
         """
         if len(data) < 20:
             return 1  # Default to sideways
@@ -151,38 +192,27 @@ class MarketRegimeDetector:
         # Volatility measure
         vol_20 = returns.rolling(20).std().iloc[-1] * np.sqrt(252)
 
-        # Define regime thresholds
-        trend_threshold = 0.001  # 0.1% daily trend threshold
         vol_threshold = 0.25  # 25% annual volatility threshold
 
         # Classify regime
-        if trend_slope > trend_threshold and vol_20 < vol_threshold:
-            return 2  # Bull/trending market
-        elif trend_slope < -trend_threshold and vol_20 > vol_threshold:
+        if trend_slope > TREND_THRESHOLD and vol_20 < vol_threshold:
+            return min(2, self.n_regimes - 1)  # Bull/trending market
+        elif trend_slope < -TREND_THRESHOLD and vol_20 > vol_threshold:
             return 0  # Bear/declining market
         else:
             return 1  # Sideways/uncertain market
 
     def _fall_back_to_threshold_method(self, reason: str) -> None:
-        """Switch to the rule-based threshold method, matching the
-        already-established convention for an explicit `method="threshold"`
-        request or a `model.fit()` exception (`self.method = "threshold";
-        self.is_fitted = True`). Every "can't fit a genuine statistical
-        model" branch in `fit_regimes` now converges on this one state,
-        instead of some branches claiming `is_fitted = True` while leaving
-        `self.method` unchanged and `self.scaler`/`self.model` never
-        actually fit -- which previously let `get_regime_probabilities`
-        reach an unfitted `StandardScaler`, raise `NotFittedError`, and
-        silently fabricate a uniform distribution, while
-        `detect_current_regime` independently and separately fell back to
-        the same threshold method through its own, differently-triggered
-        exception handling. `detector.method` (surfaced by
-        `analyze_market_regimes`) now honestly reports "threshold" in every
-        such case. Only the effective `self.method` changes;
-        `self.requested_method` is kept, so the next `fit_regimes` call
-        retries it."""
+        """Switch to the rule-based threshold method when no statistical model
+        can be fitted. Every such branch in `fit_regimes` ends here, so
+        `method`, `regime_names` and `fallback_reason` always describe what is
+        really used, and nothing reaches an unfitted scaler or model. Only the
+        effective `self.method` changes; `self.requested_method` is kept, so
+        the next `fit_regimes` call retries it."""
         logger.warning(f"Falling back to threshold regime method: {reason}")
         self.method = "threshold"
+        self.fallback_reason = reason
+        self.regime_names = self._threshold_names()
         self.is_fitted = True
 
     def fit_regimes(self, data: DataFrame) -> None:
@@ -196,6 +226,7 @@ class MarketRegimeDetector:
             data: Historical price data
         """
         self.method = self.requested_method
+        self.fallback_reason = None
         if self.method == "threshold":
             self.is_fitted = True
             return
@@ -205,7 +236,8 @@ class MarketRegimeDetector:
             min_required_samples = max(50, self.n_regimes * 20)
             if len(data) < min_required_samples + self.lookback_period:
                 self._fall_back_to_threshold_method(
-                    f"insufficient data for regime fitting: {len(data)} < "
+                    f"the range has {len(data)} daily prices, and "
+                    f"{self.n_regimes} regimes need at least "
                     f"{min_required_samples + self.lookback_period}"
                 )
                 return
@@ -214,8 +246,12 @@ class MarketRegimeDetector:
             feature_list = []
             feature_consistency_count = None
 
-            # Use overlapping windows for more stable regime detection
-            step_size = max(1, self.lookback_period // 10)
+            # Use overlapping windows for more stable regime detection, closer
+            # together when the history is short, so that there are enough of them
+            step_size = min(
+                max(1, self.lookback_period // 10),
+                (len(data) - self.lookback_period) // min_required_samples,
+            )
 
             for i in range(self.lookback_period, len(data), step_size):
                 window_data = data.iloc[max(0, i - self.lookback_period) : i + 1]
@@ -306,6 +342,7 @@ class MarketRegimeDetector:
                             "KMeans fitting failed - invalid cluster centers"
                         )
 
+                self._number_clusters()
                 self.is_fitted = True
 
                 # Log fitting success with model diagnostics
@@ -335,7 +372,7 @@ class MarketRegimeDetector:
             data: Recent price data
 
         Returns:
-            Regime label (0: bear, 1: sideways, 2: bull)
+            Regime number, from 0 (weakest) up; `regime_names` names it.
         """
         if not self.is_fitted:
             logger.debug("Regime detector not fitted, using threshold method")
@@ -382,7 +419,7 @@ class MarketRegimeDetector:
                     )
                     return self.detect_regime_threshold(data)
 
-                return int(regime)
+                return self._cluster_order.index(int(regime))
 
             except Exception as pred_error:
                 logger.debug(
@@ -403,14 +440,10 @@ class MarketRegimeDetector:
         how the regime was actually chosen and previously masked exactly
         this condition (see `fit_regimes`'s docstring note).
 
-        `detect_regime_threshold` always returns one of exactly three
-        hardcoded labels (0/1/2) regardless of `self.n_regimes`, so the
-        label is clamped into `[0, n_regimes)` before indexing -- otherwise
-        a detector configured with `n_regimes < 3` could raise `IndexError`
-        here instead of returning a valid one-hot vector."""
-        regime = min(self.detect_current_regime(data), self.n_regimes - 1)
-        probs = np.zeros(self.n_regimes)
-        probs[regime] = 1.0
+        `detect_regime_threshold` clamps its label into `[0, n_regimes)`, so
+        the index is always valid."""
+        probs = np.zeros(self.regime_count)
+        probs[self.detect_current_regime(data)] = 1.0
         return probs
 
     def get_regime_probabilities(self, data: DataFrame) -> np.ndarray:
@@ -449,12 +482,12 @@ class MarketRegimeDetector:
                 # `getattr` sidesteps the union-member attribute check that
                 # `hasattr` alone doesn't narrow, without changing behavior.
                 predict_proba = getattr(self.model, "predict_proba")  # noqa: B009
-                return predict_proba(X)[0]
+                return predict_proba(X)[0][self._cluster_order]
             else:
                 # For methods without probabilities, return one-hot encoding
-                regime = self.model.predict(X)[0]
+                cluster = int(self.model.predict(X)[0])
                 probs = np.zeros(self.n_regimes)
-                probs[regime] = 1.0
+                probs[self._cluster_order.index(cluster)] = 1.0
                 return probs
 
         except Exception as e:

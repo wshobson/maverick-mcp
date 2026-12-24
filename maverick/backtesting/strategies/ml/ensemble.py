@@ -23,6 +23,8 @@ from .ensemble_voting import combine_weighted_signals
 
 logger = logging.getLogger(__name__)
 
+WEIGHTING_METHODS = ("performance", "equal", "volatility")
+
 
 class StrategyEnsemble(Strategy):
     """Ensemble strategy that combines multiple strategies with dynamic weighting."""
@@ -43,8 +45,19 @@ class StrategyEnsemble(Strategy):
             lookback_period: Period for calculating performance metrics
             rebalance_frequency: How often to update weights
             parameters: Additional parameters
+
+        Raises:
+            ValueError: Two strategies have the same name. Weights and results
+                are reported by name, so one would hide the other.
         """
         super().__init__(parameters)
+        names = [strategy.name for strategy in strategies]
+        repeated = sorted({name for name in names if names.count(name) > 1})
+        if repeated:
+            raise ValueError(
+                f"Strategies listed more than once: {', '.join(repeated)}. "
+                "Use each strategy once."
+            )
         self.strategies = strategies
         self.weighting_method = weighting_method
         self.lookback_period = lookback_period
@@ -372,7 +385,7 @@ class StrategyEnsemble(Strategy):
         if not self.strategies:
             return False
 
-        if self.weighting_method not in ["performance", "equal", "volatility"]:
+        if self.weighting_method not in WEIGHTING_METHODS:
             return False
 
         if self.lookback_period <= 0 or self.rebalance_frequency <= 0:

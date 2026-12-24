@@ -92,6 +92,84 @@ def test_parse_simple_breakout():
     }
 
 
+@pytest.mark.parametrize(
+    ("description", "strategy_type", "parameters"),
+    [
+        # Keywords match whole words: "reversion" holds "rsi", "smart" holds "sma",
+        # "abandon" holds "band", "schema" holds "ema".
+        (
+            "mean reversion 30 day",
+            "mean_reversion",
+            {"ma_period": 30, "entry_threshold": 0.02, "exit_threshold": 0.01},
+        ),
+        ("smart momentum", "momentum", {"lookback": 20, "threshold": 0.05}),
+        ("abandon the schema", "momentum", {"lookback": 20, "threshold": 0.05}),
+        # A number written against the keyword still counts as the keyword.
+        ("SMA50 over SMA200", "sma_cross", {"fast_period": 50, "slow_period": 200}),
+        ("EMAs 8 and 21", "ema_cross", {"fast_period": 8, "slow_period": 21}),
+        (
+            "exponential moving average crossover 8 and 21",
+            "ema_cross",
+            {"fast_period": 8, "slow_period": 21},
+        ),
+    ],
+)
+def test_parse_simple_matches_whole_words(description, strategy_type, parameters):
+    result = StrategyParser().parse_simple(description)
+
+    assert result == {"strategy_type": strategy_type, "parameters": parameters}
+
+
+@pytest.mark.parametrize(
+    ("description", "period", "oversold", "overbought"),
+    [
+        ("RSI 21 period", 21, 30, 70),
+        ("RSI with a period of 9", 9, 30, 70),
+        ("14-day RSI, buy below 25, sell above 75", 14, 25, 75),
+        ("RSI(21) below 20 and above 80", 21, 20, 80),
+        ("RSI 7 below 20 and above 80", 7, 20, 80),
+        ("RSI 21 below 30 and above 70", 21, 30, 70),
+        ("RSI 21", 21, 30, 70),
+        # No period in the text: both numbers are levels.
+        ("RSI 20/80", 14, 20, 80),
+        ("RSI 30", 14, 30, 70),
+    ],
+)
+def test_parse_simple_reads_the_rsi_period(description, period, oversold, overbought):
+    result = StrategyParser().parse_simple(description)
+
+    assert result == {
+        "strategy_type": "rsi",
+        "parameters": {
+            "period": period,
+            "oversold": oversold,
+            "overbought": overbought,
+        },
+    }
+
+
+@pytest.mark.parametrize(
+    ("description", "lookback", "threshold"),
+    [
+        ("momentum 200", 200, 0.05),
+        ("momentum 60 with 3%", 60, 0.03),
+        ("momentum with a 5% threshold", 20, 0.05),
+        ("momentum with a 10 % threshold", 20, 0.10),
+        ("momentum 30 and 0.08", 30, 0.08),
+        # Not a usable lookback or threshold: keep the defaults.
+        ("momentum since 2020", 20, 0.05),
+        ("momentum 3", 20, 0.05),
+    ],
+)
+def test_parse_simple_momentum_numbers(description, lookback, threshold):
+    result = StrategyParser().parse_simple(description)
+
+    assert result == {
+        "strategy_type": "momentum",
+        "parameters": {"lookback": lookback, "threshold": pytest.approx(threshold)},
+    }
+
+
 # ---------------------------------------------------------------------------
 # validate_strategy
 # ---------------------------------------------------------------------------

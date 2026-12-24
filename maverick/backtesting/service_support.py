@@ -12,7 +12,9 @@ net-new.
 
 import asyncio
 from collections.abc import Awaitable, Callable
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
+from functools import partial
 from typing import Any
 
 import pandas as pd
@@ -37,7 +39,8 @@ class SimpleMovingAverageStrategy(Strategy):
 
     @property
     def name(self) -> str:
-        return "SMA Crossover"
+        fast, slow = self.parameters["fast_period"], self.parameters["slow_period"]
+        return f"SMA Crossover ({fast}/{slow})"
 
     @property
     def description(self) -> str:
@@ -155,6 +158,29 @@ def signal_fn_for(strategy: str) -> "engine.SignalFn":
         return signal_dispatch.generate_signals(frame, strategy, params)
 
     return _fn
+
+
+# Not asyncio's default pool: the price cache reads its database there, and computations
+# left running after a time limit must not take those threads.
+_COMPUTE_THREADS = ThreadPoolExecutor(max_workers=4, thread_name_prefix="backtesting")
+
+
+async def in_worker_thread(func: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+    """Run a pure computation in a worker thread, so that the event loop keeps answering
+    other calls and `BacktestingService._run`'s time limit returns on time.
+
+    The thread itself cannot be cancelled: Python has no way to stop one. After the time
+    limit the caller gets its error, but the step that was running goes on, using CPU and
+    one of the threads above, until it ends, and its result is dropped. A step that had not
+    started is cancelled.
+
+    Safe because every computation builds its own strategies and portfolios, and price
+    fetches (and with them the database sessions) stay on the event loop. What threads do
+    share is vectorbt's cache locks, which are never taken in opposite orders.
+    """
+    return await asyncio.get_running_loop().run_in_executor(
+        _COMPUTE_THREADS, partial(func, *args, **kwargs)
+    )
 
 
 async def gather_bounded(

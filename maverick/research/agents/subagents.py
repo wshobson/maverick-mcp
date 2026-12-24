@@ -48,11 +48,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
 from typing import Any
 
 from maverick.research.agents.analyzer import ContentAnalyzer
+from maverick.research.agents.constants import NO_SOURCE_LIMIT
 from maverick.research.agents.state import SearchClient
 from maverick.research.types import Persona
 
@@ -155,7 +156,7 @@ def _weighted_sentiment(results: list[dict[str, Any]]) -> dict[str, Any]:
 def _average_credibility(results: list[dict[str, Any]]) -> float:
     if not results:
         return 0.5
-    scores = [r.get("credibility_score", 0.5) for r in results]
+    scores = [r["analysis"].get("credibility_score", 0.5) for r in results]
     return sum(scores) / len(scores)
 
 
@@ -189,7 +190,10 @@ async def _perform_specialized_search(
     queries: list[str],
     max_results: int,
     timeout_budget: float | None,
+    known_urls: Iterable[str],
 ) -> list[dict[str, Any]]:
+    # With room for fewer pages than queries, a query more would find pages nobody reads.
+    queries = queries[:max_results]
     results_per_query = max_results // len(queries) if queries else max_results
 
     timeout_per_search = None
@@ -212,7 +216,7 @@ async def _perform_specialized_search(
             elif result:
                 all_results.extend(result)
 
-    seen_urls: set[str] = set()
+    seen_urls = set(known_urls)
     unique_results = []
     for result in all_results:
         url = result.get("url")
@@ -239,10 +243,7 @@ async def _analyze_specialized_results(
                 persona=persona,
                 analysis_focus=analysis_focus,
             )
-            credibility_score = analysis.get("credibility_score", 0.5)
-            analyzed.append(
-                {**result, "analysis": analysis, "credibility_score": credibility_score}
-            )
+            analyzed.append({**result, "analysis": analysis})
         except Exception as e:
             logger.warning(
                 f"Specialized analysis failed for {result.get('url', 'unknown')}: {e}"
@@ -258,10 +259,18 @@ async def _run_specialized_research(
     topic: str,
     spec: _SubagentSpec,
     timeout_budget: float | None = None,
+    known_urls: Iterable[str] = (),
+    max_sources: int = NO_SOURCE_LIMIT,
 ) -> dict[str, Any]:
+    """Search, read, and pool one specialization's sources. Pages in `known_urls` are
+    skipped: the caller has read them already, and each reading is a paid model call."""
     queries = spec.query_builder(topic)
     search_results = await _perform_specialized_search(
-        search_clients, queries, spec.max_results, timeout_budget
+        search_clients,
+        queries,
+        min(spec.max_results, max_sources),
+        timeout_budget,
+        known_urls,
     )
     analyzed = await _analyze_specialized_results(
         content_analyzer, persona, search_results, spec.analysis_focus
@@ -270,21 +279,11 @@ async def _run_specialized_research(
     insights: list[str] = []
     risks: list[str] = []
     opportunities: list[str] = []
-    sources: list[dict[str, Any]] = []
     for result in analyzed:
         analysis = result.get("analysis", {})
         insights.extend(analysis.get("insights", []))
         risks.extend(analysis.get("risk_factors", []))
         opportunities.extend(analysis.get("opportunities", []))
-        sources.append(
-            {
-                "title": result.get("title", ""),
-                "url": result.get("url", ""),
-                "credibility_score": result.get("credibility_score", 0.5),
-                "published_date": result.get("published_date"),
-                "author": result.get("author"),
-            }
-        )
 
     return {
         "research_type": spec.research_type,
@@ -293,7 +292,7 @@ async def _run_specialized_research(
         "opportunities": list(dict.fromkeys(opportunities))[:6],
         "sentiment": spec.sentiment_fn(analyzed),
         "credibility_score": _average_credibility(analyzed),
-        "sources": sources,
+        "sources": analyzed,
         "focus_areas": spec.focus_areas,
     }
 
@@ -356,6 +355,8 @@ async def run_fundamental_research(
     persona: Persona,
     topic: str,
     timeout_budget: float | None = None,
+    known_urls: Iterable[str] = (),
+    max_sources: int = NO_SOURCE_LIMIT,
 ) -> dict[str, Any]:
     """Specialized fundamental-analysis research (earnings, valuation, financial health)."""
     return await _run_specialized_research(
@@ -365,6 +366,8 @@ async def run_fundamental_research(
         topic=topic,
         spec=_FUNDAMENTAL_SPEC,
         timeout_budget=timeout_budget,
+        known_urls=known_urls,
+        max_sources=max_sources,
     )
 
 
@@ -374,6 +377,8 @@ async def run_technical_research(
     persona: Persona,
     topic: str,
     timeout_budget: float | None = None,
+    known_urls: Iterable[str] = (),
+    max_sources: int = NO_SOURCE_LIMIT,
 ) -> dict[str, Any]:
     """Specialized technical-analysis research (chart patterns, indicators)."""
     return await _run_specialized_research(
@@ -383,6 +388,8 @@ async def run_technical_research(
         topic=topic,
         spec=_TECHNICAL_SPEC,
         timeout_budget=timeout_budget,
+        known_urls=known_urls,
+        max_sources=max_sources,
     )
 
 
@@ -392,6 +399,8 @@ async def run_sentiment_research(
     persona: Persona,
     topic: str,
     timeout_budget: float | None = None,
+    known_urls: Iterable[str] = (),
+    max_sources: int = NO_SOURCE_LIMIT,
 ) -> dict[str, Any]:
     """Specialized market-sentiment research (analyst ratings, news, social)."""
     return await _run_specialized_research(
@@ -401,6 +410,8 @@ async def run_sentiment_research(
         topic=topic,
         spec=_SENTIMENT_SPEC,
         timeout_budget=timeout_budget,
+        known_urls=known_urls,
+        max_sources=max_sources,
     )
 
 
@@ -410,6 +421,8 @@ async def run_competitive_research(
     persona: Persona,
     topic: str,
     timeout_budget: float | None = None,
+    known_urls: Iterable[str] = (),
+    max_sources: int = NO_SOURCE_LIMIT,
 ) -> dict[str, Any]:
     """Specialized competitive/industry-landscape research."""
     return await _run_specialized_research(
@@ -419,4 +432,6 @@ async def run_competitive_research(
         topic=topic,
         spec=_COMPETITIVE_SPEC,
         timeout_budget=timeout_budget,
+        known_urls=known_urls,
+        max_sources=max_sources,
     )
