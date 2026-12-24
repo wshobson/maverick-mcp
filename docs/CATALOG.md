@@ -36,7 +36,7 @@ Status labels:
 | `generated/README.md` | current | docs | Describes `generated/`: hand-written registry drafts and release notes. |
 | `generated/registry/README.md` | current | docs | Index of registry submission drafts (Phase 9 Task 3). |
 | `generated/registry/docker-mcp-catalog.md` | historical | docs | Docker MCP Catalog PR draft, kept as a record; Docker archived the catalog repository in December 2026. |
-| `generated/registry/glama.md` | current | docs | Glama submission draft. |
+| `generated/registry/glama.md` | current | docs | Glama listing status and the build settings kept on Glama. |
 | `generated/registry/pulsemcp.md` | current | docs | PulseMCP submission draft (submission mechanism unconfirmed). |
 | `generated/registry/mcp-so.md` | current | docs | mcp.so submission draft. |
 | `generated/registry/smithery.yaml` | current | docs | Smithery config draft (YAML, not scanned by the docs-catalog checker; listed here for completeness). |
