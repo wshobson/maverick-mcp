@@ -13,8 +13,26 @@ is kept only as the collection root; nothing in it is required for the
 surviving suites.
 """
 
+from pathlib import Path
+
 import fastmcp
 import pytest
+
+from maverick.platform import config
+
+
+@pytest.fixture(autouse=True)
+def _data_folder_outside_the_home_folder(monkeypatch, tmp_path_factory):
+    """Settings built without a path must never open the developer's own data."""
+    folder = tmp_path_factory.getbasetemp() / "home"
+    folder.mkdir(exist_ok=True)
+
+    class _Path(Path):
+        @classmethod
+        def home(cls):
+            return Path(folder)
+
+    monkeypatch.setattr(config, "Path", _Path)
 
 
 @pytest.fixture(autouse=True, scope="session")

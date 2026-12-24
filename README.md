@@ -268,7 +268,7 @@ file lists the supported settings.
 
 | Setting | Purpose |
 | --- | --- |
-| `DATABASE_URL` | Select SQLite or PostgreSQL. Local processes default to `sqlite:///maverick.db`; containers default to `sqlite:////data/maverick.db`. |
+| `DATABASE_URL` | Select SQLite or PostgreSQL. By default the server uses `maverick.db` in the folder it starts in if that file exists, and otherwise `~/.maverick-mcp/maverick.db`. Containers default to `sqlite:////data/maverick.db`. |
 | `REDIS_HOST` | Enable Redis caching. Otherwise the server uses memory and SQLite. |
 | `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL` | Configure the language model for research and natural-language strategy parsing. |
 | `LLM_BASE_URL` | Set a custom endpoint, required for `openai_compatible`. |
