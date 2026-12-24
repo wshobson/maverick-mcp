@@ -8,16 +8,18 @@ data functions and services. No network access and no model calls.
 
 Positions are written through the portfolio data layer and ledger rather
 than `PortfolioService.add_position`, which looks up each sector over the
-network. The screener's universe is the symbols in `md_stocks`, so the nine
-symbols are registered there through the market-data data layer, with no
-price bars and no screening snapshot: a trace that runs the screens computes
-them from live data.
+network. The screener's universe is the symbols with stored price bars, so
+each of the nine symbols gets one placeholder bar through the market-data data
+layer, and no screening snapshot. The bar has no refresh time, so the server
+always fetches live prices before it reads one: a trace that runs the screens
+computes them from live data.
 """
 
 import asyncio
 from decimal import Decimal
 from pathlib import Path
 
+import pandas as pd
 from sqlalchemy import Engine
 from sqlalchemy.orm import sessionmaker
 
@@ -69,7 +71,7 @@ TRADES = (
         ("101.015", "2026-08-20"),
     ),
 )
-# The screener's universe: registered in `md_stocks`, never priced here.
+# The screener's universe: one placeholder bar each, never a real price.
 SCREENING_SYMBOLS = (
     "NVDA",
     "AVGO",
@@ -80,6 +82,14 @@ SCREENING_SYMBOLS = (
     "INTC",
     "NKE",
     "CVS",
+)
+
+
+# The date is a real New York session, because a refresh must return every date
+# that is already stored.
+_PLACEHOLDER_BAR = pd.DataFrame(
+    {"Open": 1.0, "High": 1.0, "Low": 1.0, "Close": 1.0, "Volume": 1},
+    index=pd.DatetimeIndex(["2026-01-05"], name="Date"),
 )
 
 
@@ -101,7 +111,7 @@ def _write_rows(engine: Engine) -> None:
             )
             portfolio_data.upsert_position(session, portfolio_id, position)
         for symbol in SCREENING_SYMBOLS:
-            market_data.get_or_create_stock(session, symbol)
+            market_data.write_price_bars(session, symbol, _PLACEHOLDER_BAR)
 
 
 async def _write_services(engine: Engine) -> None:

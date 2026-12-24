@@ -78,8 +78,8 @@ async def get_price_history(
 
     Bars come from Yahoo through a local cache. They are fetched again when the
     cached copy is over 24 hours old, lacks part of the range, or includes
-    today. A ticker loaded here also joins the "local" universe of
-    screening_run_screens, and no tool takes it out.
+    today. A ticker that has bars stored by this tool also joins the "local"
+    universe of screening_run_screens, and no tool takes it out.
 
     A ticker without any bars in the range, because it is unknown, delisted, or
     not listed yet, returns an error. A range without a finished trading day

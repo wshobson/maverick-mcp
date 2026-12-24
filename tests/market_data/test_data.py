@@ -161,6 +161,21 @@ def test_list_symbols_returns_empty_list_when_no_stocks_registered(factory):
         assert list_symbols(session) == []
 
 
+def _store_bar(session, symbol: str) -> None:
+    write_price_bars(session, symbol, _bars(pd.DatetimeIndex(["2026-01-05"])))
+
+
+def test_list_symbols_leaves_out_a_symbol_without_bars(factory):
+    """An unknown ticker gets a row before its fetch comes back empty."""
+    with session_scope(factory) as session:
+        get_or_create_stock(session, "TYPO")
+        _store_bar(session, "AAPL")
+
+    with session_scope(factory) as session:
+        assert list_symbols(session) == ["AAPL"]
+    assert _user_symbols(factory) == ["AAPL"]
+
+
 def _user_symbols(factory) -> list[str]:
     with session_scope(factory) as session:
         return list_symbols(session, include_auto_loaded=False)
@@ -170,6 +185,8 @@ def test_list_symbols_can_leave_out_auto_loaded_symbols(factory):
     with session_scope(factory) as session:
         get_or_create_stock(session, "MINE")
         get_or_create_stock(session, "AUTO", auto_loaded=True)
+        _store_bar(session, "MINE")
+        _store_bar(session, "AUTO")
 
     with session_scope(factory) as session:
         assert list_symbols(session) == ["AUTO", "MINE"]
@@ -181,6 +198,7 @@ def test_auto_load_never_takes_over_a_symbol_the_user_loaded(factory):
         first_id = get_or_create_stock(session, "MINE")
         again_id = get_or_create_stock(session, "MINE", auto_loaded=True)
         lock_history_state(session, "MINE", auto_loaded=True)
+        _store_bar(session, "MINE")
 
     assert first_id == again_id
     assert _user_symbols(factory) == ["MINE"]
@@ -190,6 +208,7 @@ def test_auto_loaded_symbol_stays_auto_loaded_across_auto_loads(factory):
     with session_scope(factory) as session:
         lock_history_state(session, "AUTO", auto_loaded=True)
         lock_history_state(session, "AUTO", auto_loaded=True)
+        _store_bar(session, "AUTO")
 
     assert _user_symbols(factory) == []
 
@@ -199,6 +218,7 @@ def test_user_load_claims_an_auto_loaded_symbol(factory):
         lock_history_state(session, "AUTO", auto_loaded=True)
     with session_scope(factory) as session:
         lock_history_state(session, "AUTO")
+        _store_bar(session, "AUTO")
 
     assert _user_symbols(factory) == ["AUTO"]
 

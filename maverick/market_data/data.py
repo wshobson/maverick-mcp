@@ -18,6 +18,7 @@ from sqlalchemy import (
     String,
     Table,
     UniqueConstraint,
+    exists,
     func,
     insert,
     select,
@@ -118,13 +119,18 @@ def get_or_create_stock(
 
 
 def list_symbols(session: Session, *, include_auto_loaded: bool = True) -> list[str]:
-    """Return every symbol registered in ``md_stocks``, alphabetically.
+    """Return every symbol with stored price bars, alphabetically.
 
     The public entry point other domains (e.g. screening's default universe)
     use to enumerate known symbols without reaching into ``MD_STOCKS`` directly.
+    A row without bars is a ticker that is unknown, or whose fetch failed.
     ``include_auto_loaded=False`` keeps only the symbols the user loaded.
     """
-    statement = select(MD_STOCKS.c.symbol).distinct().order_by(MD_STOCKS.c.symbol)
+    statement = (
+        select(MD_STOCKS.c.symbol)
+        .where(exists().where(MD_PRICE_BARS.c.stock_id == MD_STOCKS.c.id))
+        .order_by(MD_STOCKS.c.symbol)
+    )
     if not include_auto_loaded:
         statement = statement.where(MD_STOCKS.c.auto_loaded.is_not(True))
     return list(session.execute(statement).scalars())

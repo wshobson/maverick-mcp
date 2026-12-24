@@ -113,7 +113,8 @@ volume above 1 million shares, largest first. Yahoo returns at most 250 stocks
 for one request, so a higher `SCR_UNIVERSE_MAX` adds at most 250 large caps.
 
 "Loaded" means you fetched the symbol's price history, directly or through a
-tool that needs it, such as a technical analysis. A screen also fetches history
+tool that needs it, such as a technical analysis, and price bars were stored. A
+ticker that Yahoo has no bars for is not loaded. A screen also fetches history
 for the large caps it adds, and marks those rows in `md_stocks` with
 `auto_loaded`. A marked symbol is not one of your own, so `local` never
 includes it and it never takes a place from a symbol you loaded. The mark is

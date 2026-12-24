@@ -10,11 +10,12 @@ import pandas as pd
 import pytest
 
 from maverick.market_data import tools
+from maverick.market_data.data import list_symbols
 from maverick.market_data.fetchers import MoverFetcher, YFinanceFetcher
 from maverick.market_data.service import MarketDataService
 from maverick.platform.cache import Cache
 from maverick.platform.config import CacheSettings, DatabaseSettings
-from maverick.platform.db import create_engine_from_settings
+from maverick.platform.db import create_engine_from_settings, session_scope
 
 # Wednesday 2026-12-23, before the New York open. The 25th is a holiday.
 _NOW = datetime(2026, 12, 23, 13, tzinfo=UTC)
@@ -108,6 +109,13 @@ async def test_fundamentals_without_any_data_is_an_error():
             "No fundamentals for NOPE; it may be delisted or not a valid ticker."
         ),
     }
+
+
+async def test_an_unknown_ticker_does_not_join_the_local_universe(service):
+    await tools.get_price_history_batch([_KNOWN, "NOPE"], "2026-12-01", "2026-12-22")
+
+    with session_scope(service._session_factory) as session:
+        assert list_symbols(session, include_auto_loaded=False) == [_KNOWN]
 
 
 async def test_the_service_still_returns_empty_results(service):
