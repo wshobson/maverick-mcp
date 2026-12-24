@@ -20,9 +20,10 @@ This is educational tooling only. It is not investment, tax, or trading advice.
 
 ## MCP Surfaces
 
-`maverick/portfolio/tools.py` (positions/risk/watchlist),
-`tools_import.py` (CSV import), and `tools_journal.py` (trade journal)
-register 22 `portfolio_*` tools total, including:
+`maverick/portfolio/tools.py` (positions), `tools_import.py` (CSV import),
+`tools_risk.py` (risk, sizing, and comparison), `tools_watchlist.py`
+(watchlists), and `tools_journal.py` (trade journal) hold 22 `portfolio_*`
+tools total, including:
 
 - `portfolio_add_position`
 - `portfolio_import_positions`

@@ -60,11 +60,33 @@ async def portfolio_journal_add_trade(
     notes: str | None = None,
     entry_date: str | None = None,
 ) -> dict[str, Any]:
-    """Add an open trade to the journal. `entry_date` is an ISO 8601 date or
-    datetime (for example `2026-03-15` or `2026-03-15T14:30:00Z`) for a trade
-    made earlier; omit it to record the trade as entered now. Naive dates
-    are UTC. Side is long or short (case-insensitive); prices and shares
-    must be finite and positive. Unit prices retain subcent precision."""
+    """Log a new open trade in the trade journal, with the reason for it.
+
+    Use this to track why a trade was made and how it turned out. The journal is
+    separate from the portfolio: this adds no position and sends no order to a broker.
+    To record a holding use portfolio_add_position.
+
+    Returns the saved trade. Keep its `id` for portfolio_journal_close_trade.
+    `trade_status` is "open"; `status` is only the result of this call. Every call
+    logs another trade, and no tool can edit or delete one, so confirm the details
+    first. The symbol is not checked. Writes only to the local database.
+
+    Args:
+        symbol: Stock or ETF symbol, without spaces, for example AAPL. Saved in upper
+            case.
+        side: "long" or "short". Upper or lower case both work.
+        entry_price: Price per share at entry, above 0.
+        shares: Number of shares, above 0, also for a short trade. Fractions are
+            allowed.
+        rationale: Why the trade was made. Default: none.
+        tags: Strategy labels, for example ["breakout", "earnings"].
+            portfolio_get_strategy_performance groups closed trades by these, so use
+            the same spelling and case each time. Default: none.
+        notes: Any other text. Default: none. More can be added when closing.
+        entry_date: When the trade was made, as an ISO 8601 date or datetime, for
+            example 2026-03-15 or 2026-03-15T14:30:00Z. Without a time zone it is read
+            as UTC. Default: now.
+    """
     if entry_date is not None:
         try:
             datetime.fromisoformat(entry_date)
@@ -98,10 +120,28 @@ async def portfolio_journal_close_trade(
     exit_price: float,
     notes: str | None = None,
 ) -> dict[str, Any]:
-    """Close an open trade by entry ID. PnL is computed automatically
-    (long: exit-entry, short: entry-exit), multiplied by shares, then
-    rounded to cents with ROUND_HALF_UP. Exit price must be finite and
-    positive. Strategy performance is recomputed for every trade tag."""
+    """Close an open journal trade at an exit price and save its profit or loss.
+
+    `pnl` is (exit - entry) x shares for a long trade and (entry - exit) x shares for
+    a short one, rounded to cents, without fees. It then updates the statistics that
+    portfolio_get_strategy_performance returns for each of the trade's tags.
+
+    This closes the whole trade: there is no partial close. The exit date is always
+    the time of the call. A closed trade cannot be reopened or edited, so confirm the
+    price first. It does not change portfolio holdings and sends no order: to record
+    the sale of a holding use portfolio_remove_position.
+
+    Returns the trade with `exit_price`, `exit_date`, `pnl`, and `trade_status`
+    "closed". An unknown ID, or a trade that is already closed, returns an error and
+    changes nothing. Writes only to the local database.
+
+    Args:
+        entry_id: ID of the open trade, from portfolio_journal_add_trade or
+            portfolio_journal_list_trades.
+        exit_price: Price per share at exit, above 0.
+        notes: Text to add below the trade's existing notes. Default: notes are left
+            as they are.
+    """
     try:
         journal_service = _require_journal_service()
         entry = await journal_service.close_trade(
@@ -120,8 +160,30 @@ async def portfolio_journal_list_trades(
     strategy_tag: str | None = None,
     limit: int = 50,
 ) -> dict[str, Any]:
-    """List journal trades, optionally filtered by symbol, status
-    (open/closed), or strategy tag. Newest entry date first."""
+    """List trades from the trade journal, newest entry date first.
+
+    Use this to look through past trades or to find the `id` that
+    portfolio_journal_close_trade and portfolio_journal_review need. For win and loss
+    counts and expectancy by strategy use portfolio_get_strategy_performance. For
+    shares held now use portfolio_get_my_portfolio: the journal is a separate record.
+
+    Returns `trades` and `count`, the number returned, which `limit` can cut short.
+    Each trade has its id, symbol, side, entry and exit price, shares, entry and exit
+    date (UTC), rationale, tags, notes, `pnl` in dollars (null while open), and
+    `status`. `r_multiple` is always null.
+
+    A trade must match every filter given. No match returns an empty list, not an
+    error. Reads only the local database.
+
+    Args:
+        symbol: Return only this symbol. Upper or lower case both work. Default: every
+            symbol.
+        status: "open" or "closed", in lower case. Any other value matches nothing.
+            Default: both.
+        strategy_tag: Return only trades with this tag, matched exactly, including
+            upper and lower case. Default: every trade.
+        limit: Largest number of trades to return, 1 or more. Default 50.
+    """
     try:
         journal_service = _require_journal_service()
         entries = await journal_service.list_trades(
@@ -137,9 +199,25 @@ async def portfolio_journal_list_trades(
 
 
 async def portfolio_journal_review(entry_id: int) -> dict[str, Any]:
-    """Full detail for a single trade by ID, including the side-aware
-    `pnl_pct` (only populated once the trade is closed). The trade's
-    open/closed state is `trade_status`; `status` is the call's result."""
+    """Get one journal trade by its ID, with its percent gain or loss.
+
+    Use this for the details of a single trade. To find its ID or to see several
+    trades use portfolio_journal_list_trades. For results across a strategy use
+    portfolio_get_strategy_performance.
+
+    Returns the same fields as the list (symbol, side, prices, shares, dates,
+    rationale, tags, notes, and `pnl` in dollars) plus `pnl_pct`, the percent gain or
+    loss on the entry price. A gain is positive for both long and short trades. Both
+    are null while the trade is open. Here `trade_status` is "open" or "closed", and
+    `status` is only the result of this call.
+
+    It returns the stored record and does not judge the trade. An unknown ID returns
+    `found` false, not an error. Reads only the local database.
+
+    Args:
+        entry_id: ID of the trade, from portfolio_journal_list_trades or
+            portfolio_journal_add_trade.
+    """
     try:
         journal_service = _require_journal_service()
         review = await journal_service.review_trade(entry_id)
@@ -156,11 +234,30 @@ async def portfolio_get_strategy_performance(
     strategy_tag: str | None = None,
     compare: bool = False,
 ) -> dict[str, Any]:
-    """Strategy performance analytics. `compare=False` (default) returns
-    win/loss/expectancy/profit-factor for a single `strategy_tag`
-    (required). `compare=True` returns every strategy ranked by expectancy
-    descending, absorbing legacy's separate `get_strategy_comparison` tool
-    into this one via the flag -- `strategy_tag` is ignored in that mode."""
+    """Get win, loss, and expectancy statistics for journal trades by strategy tag.
+
+    Use this for "how is my breakout strategy doing", or set `compare` to rank every
+    strategy. It covers trades logged in the journal, not simulations: to test a
+    strategy on past prices use backtesting_run_backtest, if it is installed. To see
+    the trades themselves use portfolio_journal_list_trades.
+
+    Returns `win_count`, `loss_count`, `total_trades` (without break-even trades),
+    `total_pnl`, `avg_win`, `avg_loss` (a positive number), `expectancy` (average
+    dollars per win or loss), and `profit_factor` (total won divided by total lost),
+    over all closed trades with the tag. With `compare`, returns `strategies`, each
+    with these fields and a `rank`, highest expectancy first.
+
+    Statistics are saved when portfolio_journal_close_trade closes a tagged trade. A
+    tag with no closed trades returns `found` false. While a tag has wins but no
+    losses, any call that includes it fails, because its profit factor is infinite;
+    use portfolio_journal_list_trades instead. Reads only the local database.
+
+    Args:
+        strategy_tag: Tag to report on, matched exactly, including upper and lower
+            case. Required unless `compare` is True, and ignored when it is.
+        compare: True returns every tag, ranked. Default False, which reports on one
+            tag.
+    """
     try:
         journal_service = _require_journal_service()
         if compare:
