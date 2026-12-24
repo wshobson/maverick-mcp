@@ -125,9 +125,10 @@ A class share spelled two ways is screened once. Yahoo's screener says
 
 The result of `screening_run_screens` has a `universe` entry. It gives the
 universe you asked for, the one that was used, and how many symbols came from
-each source. If Yahoo's screener fails, a `combined` run screens your own
-symbols only, and `universe.note` says so. If you have no symbols either, the
-tool returns an error.
+each source. A `combined` run that adds no large caps screens your own symbols
+only, and `universe.note` says why: Yahoo's screener failed or returned
+nothing, you had loaded all of its stocks already, or your own symbols fill the
+limit. If you have no symbols either, the tool returns an error.
 
 The first `combined` run on a new database fetches about 200 price histories.
 It took 14 seconds in a test on 2026-12-24. A later run on a day with no

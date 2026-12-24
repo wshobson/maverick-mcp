@@ -652,6 +652,26 @@ async def test_large_cap_the_user_already_loaded_counts_as_their_own(tmp_path):
     assert market_data.auto_loaded == {"AAPL"}
 
 
+async def test_large_caps_that_are_all_loaded_already_add_nothing(tmp_path):
+    market_data = StubMarketData(
+        frames=_short_frames("MSFT", "BRK.B"), large_caps=["MSFT", "BRK-B"]
+    )
+    service = _service(tmp_path, market_data=market_data, universe=["MSFT", "BRK.B"])
+
+    run = await service.run_screen("bullish")
+
+    assert run.universe == ScreenUniverse(
+        requested="combined",
+        used="local",
+        symbols_local=2,
+        symbols_large_cap=0,
+        note=(
+            "You had already loaded every large cap from Yahoo's stock screener, "
+            "so none were added."
+        ),
+    )
+
+
 async def test_class_share_spelled_two_ways_is_screened_once(tmp_path):
     """Yahoo's screener says BRK-B; the user may have loaded BRK.B."""
     market_data = StubMarketData(

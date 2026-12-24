@@ -245,9 +245,14 @@ class ScreeningService:
                 )
                 listed = []
                 what_happened = "failed"
-            if listed:
+            large_caps = _one_spelling_per_stock([*own, *listed])[len(own) : cap]
+            if large_caps:
                 used = "combined"
-                large_caps = _one_spelling_per_stock([*own, *listed])[len(own) : cap]
+            elif listed:
+                note = (
+                    "You had already loaded every large cap from Yahoo's stock "
+                    "screener, so none were added."
+                )
             else:
                 note = (
                     f"Yahoo's stock screener {what_happened}, so only your own "

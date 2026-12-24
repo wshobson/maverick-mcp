@@ -30,9 +30,9 @@ class AllScreeningResults(BaseModel):
 class ScreenUniverse(BaseModel):
     """The symbols one run screened, and where they came from.
 
-    `used` is "local" when a "combined" run could not add large caps: Yahoo's
-    screener gave none, or the user's own symbols fill the limit. `note` then
-    says why.
+    `used` is "local" when a "combined" run added no large caps: Yahoo's
+    screener failed or gave none, the user had loaded them all already, or the
+    user's own symbols fill the limit. `note` then says why.
     """
 
     requested: UniverseName
