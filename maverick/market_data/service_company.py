@@ -200,14 +200,14 @@ class CompanyDataMixin:
     async def _company_profile(self, symbol: str) -> dict[str, Any]:
         """Yahoo's spelling, type, and currencies for `symbol`.
 
-        Fetched before any dataset, because `YFinanceFetcher.info` turns BRK.B
+        Fetched before any dataset, because this read turns BRK.B
         into BRK-B, and Yahoo's news feed answers for both with different news.
         """
         key = generate_cache_key("md_company_profile", symbol=symbol)
         cached = await self._cache.get(key)
         if cached is not None:
             return cached
-        info = await self._yf.info(symbol)
+        info = await self._company.info(symbol)
         if info_price(info) is None:
             raise ValueError(
                 f"No data for {symbol}; it may be delisted or not a valid ticker, "

@@ -85,6 +85,45 @@ def _unless_missing(read: Callable[[], Any]) -> Any:
         raise
 
 
+class _StatusChecked:
+    """yfinance's HTTP client, except that a failed request raises.
+
+    yfinance reads options and earnings dates without looking at the HTTP
+    status, so a server error with a readable body would pass for "no data".
+    """
+
+    def __init__(self, data: Any) -> None:
+        self._data = data
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._data, name)
+
+    def get(self, *args: Any, **kwargs: Any) -> Any:
+        response = self._data.get(*args, **kwargs)
+        response.raise_for_status()
+        return response
+
+    def cache_get(self, *args: Any, **kwargs: Any) -> Any:
+        response = self._data.cache_get(*args, **kwargs)
+        response.raise_for_status()
+        return response
+
+
+def _checked_ticker(yf: Any, symbol: str) -> Any:
+    ticker = yf.Ticker(symbol)
+    ticker._data = _StatusChecked(ticker._data)
+    return ticker
+
+
+def _fetch_info(symbol: str) -> dict[str, Any]:
+    """`Ticker.info`, except that a server error raises instead of leaving
+    fields out. After a 404 the plain read decides, because Yahoo has a price
+    but no company summary for some symbols."""
+    with _live_yahoo() as yf:
+        info = _unless_missing(lambda: yf.Ticker(symbol).info)
+    return yf.Ticker(symbol).info if info is None else info
+
+
 def plain(value: Any) -> Any:
     """`value` as strict JSON can carry it: no NaN, infinity, or library types.
 
@@ -144,8 +183,8 @@ def _fetch_options(symbol: str, expiration: str | None, today: str) -> dict[str,
     ValueError, so a caller's typo is not retried or counted as an outage.
     """
     with _live_yahoo() as yf:
-        ticker = yf.Ticker(symbol)
-        expirations = list(ticker.options)
+        ticker = _checked_ticker(yf, symbol)
+        expirations = list(_unless_missing(lambda: ticker.options) or ())
         if not expirations:
             return {}
         later = [listed for listed in expirations if listed > today]
@@ -213,11 +252,13 @@ def _past_results(frame: pd.DataFrame | None) -> list[dict[str, Any]]:
 
 def _fetch_earnings(symbol: str) -> dict[str, Any]:
     with _live_yahoo() as yf:
-        ticker = yf.Ticker(symbol)
+        ticker = _checked_ticker(yf, symbol)
         calendar = _unless_missing(lambda: ticker.calendar) or {}
         eps = _unless_missing(lambda: ticker.earnings_estimate)
         revenue = _unless_missing(lambda: ticker.revenue_estimate)
-        dates = ticker.get_earnings_dates(limit=_EARNINGS_DATE_ROWS)
+        dates = _unless_missing(
+            lambda: ticker.get_earnings_dates(limit=_EARNINGS_DATE_ROWS)
+        )
     eps_rows = _estimates_by_period(eps, "eps", "yearAgoEps")
     revenue_rows = _estimates_by_period(revenue, "revenue", "yearAgoRevenue")
     estimates = [
@@ -396,6 +437,9 @@ class CompanyFetcher:
 
     def __init__(self, yf: YFinanceFetcher) -> None:
         self._yf = yf
+
+    async def info(self, symbol: str) -> dict[str, Any]:
+        return await self._yf.info(symbol, _fetch_info)
 
     async def options(
         self, symbol: str, expiration: str | None, today: str

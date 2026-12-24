@@ -298,6 +298,7 @@ def install() -> None:
     ):
         setattr(fetchers, name, replacement)
     for name, replacement in (
+        ("_fetch_info", fixture_info),
         ("_fetch_options", fixture_options),
         ("_fetch_earnings", fixture_earnings),
         ("_fetch_news", fixture_news),
