@@ -1,15 +1,18 @@
 # Dockerfile for Maverick-MCP
 # Python-only MCP server
 #
-# Two stages on the same base image, so the venv's interpreter symlinks
-# (/usr/local/bin/python3.12) resolve in both. The builder installs the
-# locked dependencies with uv; the runtime stage copies only the finished
-# venv, so it carries no uv and no build toolchain. Every locked package
-# ships a Linux wheel, so neither stage needs a compiler.
+# The builder and runtime stages share a base image, so the venv's
+# interpreter symlinks (/usr/local/bin/python3.12) resolve in both. The
+# builder installs the locked dependencies with uv; the runtime stage copies
+# only the finished venv, so it carries no uv and no build toolchain. Every
+# locked package ships a Linux wheel, so neither stage needs a compiler.
+
+# A named stage, because Dependabot reads FROM lines but not COPY --from.
+FROM ghcr.io/astral-sh/uv:0.14.0 AS uv
 
 FROM python:3.12-slim AS builder
 
-COPY --from=ghcr.io/astral-sh/uv:0.12.19 /uv /bin/uv
+COPY --from=uv /uv /bin/uv
 
 # UV_COMPILE_BYTECODE writes .pyc files at build time: the runtime venv is
 # read-only and PYTHONDONTWRITEBYTECODE is set, so without them every start
