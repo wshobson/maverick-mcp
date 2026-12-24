@@ -801,6 +801,13 @@ analysis that exceeds `BacktestingSettings.analysis_timeout_seconds` (120s;
 not env-configurable -- only initial capital, fees, and slippage read
 `BACKTESTING_*` env vars, see `maverick/backtesting/config.py`).
 
+Computations run in worker threads, so the server keeps answering other calls
+and the time limit applies to every tool here. The limit ends the call, not the
+thread: a step that was running, such as a very large Monte Carlo simulation,
+uses CPU until it finishes, and can delay the server's shutdown until then. At
+most four computations run at the same time; others wait, and the wait counts
+toward the limit.
+
 ## Integration Examples
 
 ### Claude Desktop usage
