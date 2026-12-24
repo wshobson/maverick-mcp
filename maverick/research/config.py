@@ -66,8 +66,8 @@ package's import reach:
   `searxng_base_url` (`SEARXNG_BASE_URL`): the 2026-09 SearXNG backend
   selection (#186). See `providers/searxng.py`.
 - `ydc_api_key` (`YDC_API_KEY`): optional key for the `youcom` backend. The
-  backend works without it on You.com's free keyless tier; with it, requests
-  go to the keyed Web Search API. See `providers/youcom.py`.
+  backend works without it on You.com's free MCP server (100 queries a day);
+  with it, requests go to the keyed Web Search API. See `providers/youcom.py`.
 """
 
 from functools import lru_cache

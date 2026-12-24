@@ -258,7 +258,7 @@ file lists the supported settings.
 | `LLM_TEMPERATURE` | Optionally override the model's sampling temperature. Omit it to use the provider default. |
 | `EXA_API_KEY` | Enable Exa web search for research. |
 | `RESEARCH_SEARCH_BACKEND`, `SEARXNG_BASE_URL` | Use `searxng` with a server that supports JSON responses instead of Exa. |
-| `RESEARCH_SEARCH_BACKEND`, `YDC_API_KEY` | Use `youcom` for You.com search instead of Exa. Works without a key; `YDC_API_KEY` is optional and raises the limits. |
+| `RESEARCH_SEARCH_BACKEND`, `YDC_API_KEY` | Use `youcom` for You.com search instead of Exa. Without a key, You.com allows 100 queries a day; `YDC_API_KEY` is optional and raises the limit. |
 
 Supported model providers are `anthropic`, `openai`, `openrouter`, and
 `openai_compatible`. Core tools do not require a model API key. Optional research

@@ -125,7 +125,7 @@ instruction. SearXNG returns result snippets rather than page text, so
 `raw_content` equals `content` for its results.
 
 To use You.com instead, select the backend. It works with no key and no
-account on You.com's free keyless tier:
+account, up to 100 queries a day:
 
 ```bash
 RESEARCH_SEARCH_BACKEND=youcom
@@ -133,13 +133,22 @@ RESEARCH_SEARCH_BACKEND=youcom
 # YDC_API_KEY=your_you_com_api_key
 ```
 
-Without `YDC_API_KEY`, requests go to `GET https://api.you.com/v1/agents/search`
-(up to 50 results per call). With it, they go to
-`POST https://ydc-index.io/v1/search` with an `X-API-Key` header. Keys are at
-[you.com/platform](https://you.com/platform). Results
-carry the page description plus snippets as `content` (`raw_content` equals
-`content`).
-Keyless requests include the search query in the URL, which can appear in HTTP logs.
+Without `YDC_API_KEY`, searches call the `you-search` tool on You.com's
+[free MCP server](https://you.com/docs/agents/mcp-server.md),
+`https://api.you.com/mcp/free`. You.com limits it to 100 queries a day, and one
+research call uses several: from 1 at `basic` depth to 5 at `exhaustive`, plus 5
+more when the specialized analysis step runs. When You.com refuses a search
+because of the limit and nothing else was found, the tool returns an error that
+says so and lists the options: wait, set `YDC_API_KEY`, or switch to Exa.
+
+With `YDC_API_KEY`, searches go to `POST https://ydc-index.io/v1/search` with an
+`X-API-Key` header. Keys are at [you.com/platform](https://you.com/platform).
+
+Your search queries go to You.com only when you select this backend; it is never
+a fallback for a missing Exa key. Requests without a key carry the query, the
+result count, and the search window, with no user, project, or install
+identifier, and MaverickMCP does not log the query. Results carry the page
+description plus snippets as `content` (`raw_content` equals `content`).
 
 The selected backend is the one "is research configured" gate for search:
 `EXA_API_KEY` for Exa, `SEARXNG_BASE_URL` for SearXNG, and nothing for
@@ -288,7 +297,8 @@ If searches produce no usable sources or every source fails validation, the
 server returns `success: false`, `status: error`, and
 `error_type: insufficient_evidence`, with request diagnostics. Final synthesis
 does not run. This error describes absent evidence, not a negative finding about
-the requested company or sector. An injected report may still have an empty
+the requested company or sector. If a search provider's usage limit is the
+cause, the message names the limit instead. An injected report may still have an empty
 citation list; citations alone are not the graph's source-validation check.
 
 ## Workflow

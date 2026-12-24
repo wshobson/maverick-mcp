@@ -104,7 +104,7 @@
         },
         {
           "name": "YDC_API_KEY",
-          "description": "Optional You.com API key; used when RESEARCH_SEARCH_BACKEND=youcom. Without it, You.com's free keyless tier is used.",
+          "description": "Optional You.com API key; used when RESEARCH_SEARCH_BACKEND=youcom. Without it, You.com allows 100 queries a day.",
           "isRequired": false,
           "isSecret": true
         }
