@@ -439,6 +439,23 @@ async def test_get_bullish_limit_is_clamped_to_settings_max_limit(tmp_path):
     assert len(rows) == 2
 
 
+@pytest.mark.parametrize("limit", [0, -1])
+async def test_a_limit_below_one_is_rejected_by_every_getter(tmp_path, limit):
+    """A negative LIMIT means "every row" to SQLite and is an error in PostgreSQL."""
+    service = _seeded_service(tmp_path, n_bullish_rows=2)
+
+    for read in (
+        service.get_bullish(limit=limit),
+        service.get_bearish(limit=limit),
+        service.get_supply_demand(limit=limit),
+        service.get_by_criteria(ScreeningCriteria(), limit=limit),
+    ):
+        with pytest.raises(ValueError, match=f"limit must be at least 1, not {limit}"):
+            await read
+
+    assert len(await service.get_bullish(limit=1)) == 1
+
+
 async def test_get_supply_demand_min_momentum_score_filters(tmp_path):
     service = _service(tmp_path)
     await service.run_screen("supply_demand")

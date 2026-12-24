@@ -131,6 +131,8 @@ class ScreeningService:
 
     def _clamp_limit(self, limit: int | None) -> int:
         resolved = limit if limit is not None else self._settings.default_limit
+        if resolved < 1:
+            raise ValueError(f"limit must be at least 1, not {resolved}")
         return min(resolved, self._settings.max_limit)
 
     # -- query methods ----------------------------------------------------

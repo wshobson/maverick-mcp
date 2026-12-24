@@ -104,7 +104,8 @@ async def screening_get_bullish(
     screening_get_supply_demand, and for weak stocks screening_get_bearish.
 
     Args:
-        limit: Most results to return, 1 to 100. Default 20.
+        limit: Most results to return, 1 to 100. Default 20. Below 1 is an
+            error, and more than 100 counts as 100.
         min_score: Lowest `combined_score` to include, for example 100. Default:
             every stock that qualified.
     """
@@ -142,7 +143,8 @@ async def screening_get_bearish(
     technical_get_full_technical_analysis.
 
     Args:
-        limit: Most results to return, 1 to 100. Default 20.
+        limit: Most results to return, 1 to 100. Default 20. Below 1 is an
+            error, and more than 100 counts as 100.
         min_score: Lowest `combined_score` to include, for example 60. Default:
             every stock that qualified.
     """
@@ -179,7 +181,8 @@ async def screening_get_supply_demand(
     and `reason`.
 
     Args:
-        limit: Most results to return, 1 to 100. Default 20.
+        limit: Most results to return, 1 to 100. Default 20. Below 1 is an
+            error, and more than 100 counts as 100.
         min_momentum_score: Lowest `momentum_score` to include, 0 to 100. For
             example, 50 means at least 10% above the 200-day average. Default:
             every stock that qualified.
@@ -259,7 +262,8 @@ async def screening_get_by_criteria(
             currency. Default: no filter.
         min_combined_score: Lowest `combined_score` to include. Bullish scores
             run from 50 to 120. Default: no filter.
-        limit: Most results to return, 1 to 100. Default 20.
+        limit: Most results to return, 1 to 100. Default 20. Below 1 is an
+            error, and more than 100 counts as 100.
     """
     try:
         service = _require_service()
