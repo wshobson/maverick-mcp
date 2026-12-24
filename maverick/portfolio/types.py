@@ -12,9 +12,6 @@ from pydantic import BaseModel, Field
 SHARES_SCALE = 8
 COST_SCALE = 4
 
-# For SQL `trim`, to match symbols saved before `clean_symbol` trimmed them.
-SYMBOL_WHITESPACE = " \t\r\n"
-
 
 def clean_symbol(symbol: str) -> str:
     """A symbol as watchlists and the journal store it: trimmed and in upper

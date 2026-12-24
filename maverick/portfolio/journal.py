@@ -42,7 +42,6 @@ from sqlalchemy import (
     String,
     Table,
     Text,
-    func,
     insert,
     select,
     update,
@@ -50,7 +49,6 @@ from sqlalchemy import (
 from sqlalchemy.orm import Session
 
 from maverick.portfolio.types import (
-    SYMBOL_WHITESPACE,
     JournalEntryPayload,
     StrategyPerformancePayload,
     clean_symbol,
@@ -221,15 +219,14 @@ def read_trades(
     No `limit` here and no `strategy_tag` filter -- matches legacy: both
     are applied in Python by the caller, after this full result set."""
     query = select(JOURNAL_ENTRIES)
-    if symbol is not None:
-        query = query.where(
-            func.trim(JOURNAL_ENTRIES.c.symbol, SYMBOL_WHITESPACE)
-            == clean_symbol(symbol)
-        )
     if status is not None:
         query = query.where(JOURNAL_ENTRIES.c.status == status)
     query = query.order_by(JOURNAL_ENTRIES.c.entry_date.desc())
     rows = session.execute(query).all()
+    if symbol is not None:
+        # In Python, because SQL's `trim` knows fewer kinds of whitespace.
+        wanted = clean_symbol(symbol)
+        rows = [row for row in rows if row.symbol.strip() == wanted]
     return [_row_to_entry(row) for row in rows]
 
 

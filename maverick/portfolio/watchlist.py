@@ -46,7 +46,6 @@ from sqlalchemy import (
     Table,
     Text,
     delete,
-    func,
     insert,
     select,
 )
@@ -54,7 +53,6 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from maverick.portfolio.types import (
-    SYMBOL_WHITESPACE,
     WatchlistItemPayload,
     WatchlistPayload,
     clean_symbol,
@@ -193,13 +191,17 @@ def remove_item(session: Session, watchlist_id: int, symbol: str) -> bool:
     trimmed here too, and a blank symbol is an error only when no row has it.
     """
     symbol = symbol.strip().upper()
+    rows = session.execute(
+        select(WATCHLIST_ITEMS.c.id, WATCHLIST_ITEMS.c.symbol).where(
+            WATCHLIST_ITEMS.c.watchlist_id == watchlist_id
+        )
+    )
+    # Trimmed here, not in SQL, whose `trim` knows fewer kinds of whitespace.
+    matches = [row.id for row in rows if row.symbol.strip() == symbol]
     result = cast(
         CursorResult,
         session.execute(
-            delete(WATCHLIST_ITEMS).where(
-                WATCHLIST_ITEMS.c.watchlist_id == watchlist_id,
-                func.trim(WATCHLIST_ITEMS.c.symbol, SYMBOL_WHITESPACE) == symbol,
-            )
+            delete(WATCHLIST_ITEMS).where(WATCHLIST_ITEMS.c.id.in_(matches))
         ),
     )
     if result.rowcount == 0:

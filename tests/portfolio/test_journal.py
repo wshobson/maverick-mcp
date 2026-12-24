@@ -214,7 +214,7 @@ def test_read_trades_filters_by_symbol(factory):
 )
 def test_read_trades_finds_symbols_stored_before_they_were_trimmed(request, database):
     factory = request.getfixturevalue(database)
-    stored = [" AAPL ", "AAPL\n", "AAPL", "AAPLX"]
+    stored = [" AAPL ", "AAPL\n", "\u00a0AAPL\f", "AAPL", "AAPLX"]
     with session_scope(factory) as session:
         session.execute(
             insert(JOURNAL_ENTRIES),
@@ -225,7 +225,7 @@ def test_read_trades_finds_symbols_stored_before_they_were_trimmed(request, data
         )
     with session_scope(factory) as session:
         found = read_trades(session, "aapl", None)
-    assert sorted(trade.symbol for trade in found) == sorted(stored[:3])
+    assert sorted(trade.symbol for trade in found) == sorted(stored[:4])
 
 
 def test_read_trades_filters_by_status(factory):

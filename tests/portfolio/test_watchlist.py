@@ -264,7 +264,9 @@ def test_remove_item_removes_all_duplicate_rows_for_that_symbol(factory):
     "database",
     ["factory", pytest.param("postgres_factory", marks=pytest.mark.integration)],
 )
-@pytest.mark.parametrize("stored", [" AAPL ", "AAPL\n", "\tAAPL", "AAPL"])
+@pytest.mark.parametrize(
+    "stored", [" AAPL ", "AAPL\n", "\tAAPL", "\u00a0AAPL\f", "AAPL"]
+)
 def test_remove_item_finds_a_row_stored_before_symbols_were_trimmed(
     request, database, stored
 ):
@@ -273,11 +275,11 @@ def test_remove_item_finds_a_row_stored_before_symbols_were_trimmed(
     with session_scope(factory) as session:
         session.execute(
             insert(WATCHLIST_ITEMS),
-            [{**old, "symbol": stored}, {**old, "symbol": " "}],
+            [{**old, "symbol": stored}, {**old, "symbol": " \u00a0"}],
         )
     with session_scope(factory) as session:
         assert remove_item(session, 1, "aapl") is True
-        assert [item.symbol for item in read_items(session, 1)] == [" "]
+        assert [item.symbol for item in read_items(session, 1)] == [" \u00a0"]
         # A blank symbol is otherwise an error, but no other tool can delete
         # a blank row that an older version saved.
         assert remove_item(session, 1, "") is True
