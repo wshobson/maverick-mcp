@@ -16,7 +16,6 @@ Header rows are recognized in `csv_columns.py`.
 import csv
 import io
 import re
-from collections.abc import Iterable
 from dataclasses import dataclass, field
 from decimal import Decimal
 
@@ -96,32 +95,32 @@ def _shown(cell: str) -> str:
     return f'"{cell[:_MAX_CELL_CHARS]}"' if cell else "blank"
 
 
-def _read_rows(text: str) -> list[tuple[int, int, list[str]]]:
-    """Every CSV record as (first line, last line, trimmed cells)."""
+def _read_rows(text: str) -> list[tuple[int, int, list[str] | None]]:
+    """Every CSV record as (first line, last line, trimmed cells). The cells are
+    None when its quotes are broken: read loosely, `"100"0` would be 1000."""
     if len(text) > MAX_CHARS:
         raise ValueError(
             f"The CSV text is too large ({len(text):,} characters; the limit is "
             f"{MAX_CHARS:,}). Export only the positions, or split the file."
         )
     text = text.removeprefix("\ufeff").removeprefix("ï»¿")
-    reader = csv.reader(io.StringIO(text, newline=""))
-    rows = []
+    reader = csv.reader(io.StringIO(text, newline=""), strict=True)
+    rows: list[tuple[int, int, list[str] | None]] = []
     end = 0
-    try:
-        for cells in reader:
-            start, end = end + 1, reader.line_num
-            if end > MAX_LINES:
-                raise ValueError(
-                    f"The CSV has too many lines (the limit is {MAX_LINES:,}). "
-                    "Export only the positions, or split the file."
-                )
-            cells = [cell.replace("\xa0", " ").strip() for cell in cells]
-            rows.append((start, end, cells))
-    except csv.Error as exc:
-        raise ValueError(
-            f"The CSV could not be read near line {end + 1}: {exc}"
-        ) from exc
-    return rows
+    while True:
+        try:
+            cells = [cell.replace("\xa0", " ").strip() for cell in next(reader)]
+        except StopIteration:
+            return rows
+        except csv.Error:
+            cells = None
+        start, end = end + 1, reader.line_num
+        if end > MAX_LINES:
+            raise ValueError(
+                f"The CSV has too many lines (the limit is {MAX_LINES:,}). "
+                "Export only the positions, or split the file."
+            )
+        rows.append((start, end, cells))
 
 
 def _number(cell: str) -> Decimal | None:
@@ -207,7 +206,7 @@ def _cost_per_share(shares: Decimal, unit_cell: str, total_cell: str) -> Decimal
     # Brokers print a per-share cost to the cent, which is too coarse for a
     # penny stock. When rounding explains the gap, the total is the real cost.
     decimals = len(unit_cell.partition(".")[2])
-    if gap <= shares * Decimal(1).scaleb(-decimals):
+    if gap <= shares * Decimal(1).scaleb(-decimals) / 2:
         return total / shares
     raise _Skip(
         f"the cost per share ({_shown(unit_cell)}) and the total cost "
@@ -222,6 +221,10 @@ def _holding_key(cells: list[str], section: Section) -> _HoldingKey:
         section.cell(role, cells).upper() for role in ("account", "symbol", "currency")
     )
     return section.header_row, account, symbol, currency
+
+
+def _is_tax_lot(cells: list[str], section: Section) -> bool:
+    return section.cell("detail", cells).lower() == "lot"
 
 
 def _read_lot(
@@ -242,8 +245,7 @@ def _read_lot(
     for column in ("security_type", "type"):
         _check_security_type(section.cell(column, cells), column)
     _check_symbol(symbol, section.cell("description", cells))
-    is_lot = section.cell("detail", cells).lower() == "lot"
-    if is_lot and _holding_key(cells, section) in summaries:
+    if _is_tax_lot(cells, section) and _holding_key(cells, section) in summaries:
         raise _Skip(LOT_DETAIL_REASON)
     currency = section.cell("currency", cells).upper()
     if currency not in ("", "USD"):
@@ -267,16 +269,6 @@ def _read_lot(
         section.cell("total_cost", cells),
     )
     return Lot(row, JOINED_CLASS_SHARES.get(symbol, symbol), shares, cost)
-
-
-def _summary_keys(rows: Iterable[_HoldingRow]) -> set[_HoldingKey]:
-    """Each position that has a summary row, whose tax lot rows would
-    otherwise count the same shares again."""
-    return {
-        _holding_key(cells, section)
-        for _, cells, section in rows
-        if section.cell("detail", cells).lower() == "summary"
-    }
 
 
 def _why_not_holding(cells: list[str], section: Section | None) -> str | None:
@@ -310,6 +302,13 @@ def parse_positions_csv(text: str) -> ParsedPositions:
 
     for row, end_row, cells in _read_rows(text):
         result.line_count = end_row
+        if cells is None:
+            skip(
+                row,
+                end_row,
+                "broken quotes or an oversized value; any holding here was not read",
+            )
+            continue
         # Interactive Brokers statements start each row with its section's
         # name and then "Header", "Data", "SubTotal" or "Total".
         is_statement_header = len(cells) > 2 and cells[1] == "Header"
@@ -338,12 +337,20 @@ def parse_positions_csv(text: str) -> ParsedPositions:
     if not usable:
         raise ValueError(explain_unusable(sections))
 
-    summaries = _summary_keys(holdings)
-    for row, cells, section in holdings:
+    # Tax lots are read last: they repeat the shares of a summary row, but only
+    # one that was itself read.
+    summaries: set[_HoldingKey] = set()
+    for row, cells, section in sorted(
+        holdings, key=lambda holding: _is_tax_lot(holding[1], holding[2])
+    ):
         try:
             result.lots.append(_read_lot(row, cells, section, summaries))
         except _Skip as exc:
             skip(row, row, str(exc), section.cell("symbol", cells))
+        else:
+            if section.cell("detail", cells).lower() == "summary":
+                summaries.add(_holding_key(cells, section))
+    result.lots.sort(key=lambda lot: lot.row)
     result.skipped.sort(key=lambda item: item.row)
     result.columns = detected_columns(usable)
     if any(section.price_is_cost for section in usable):

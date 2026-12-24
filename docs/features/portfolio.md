@@ -72,7 +72,10 @@ Rules:
 - Cash, money market funds, options, bonds, short positions, rows not in US
   dollars, totals, notes, and rows without a usable cost are skipped.
 - A ticker with some rows imported and others skipped has a warning, because
-  its position does not hold every share in the file.
+  its position may not hold every share in the file.
+- Tax lots are left out when the same account has a summary row for the ticker
+  that was read, because they repeat its shares.
+- A row with broken quotation marks is skipped.
 - The purchase date is the day of the import. A position has one date, and
   most broker files have none.
 - Sector lookups run before the transaction, four at a time, for at most 30
@@ -101,8 +104,10 @@ to the cost basis page.
 Fidelity prints some class shares without a separator. `BRKA`, `BRKB`, `BFA`,
 and `BFB` are read as `BRK.A`, `BRK.B`, `BF.A`, and `BF.B`. Other class shares
 written that way are not recognized and keep the ticker in the file. If you
-already hold one of these four without the dot, the import treats it as held and
-does not add it again.
+already hold one of these four without the dot, the import treats it as held,
+does not add it again, and warns you. `portfolio_add_position` and
+`portfolio_remove_position` match the exact ticker, so keep using the spelling
+your portfolio has (`BRKB`) for that holding.
 
 ## Cost Basis Method
 

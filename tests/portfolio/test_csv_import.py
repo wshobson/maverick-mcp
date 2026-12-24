@@ -418,9 +418,13 @@ def test_line_count_is_capped():
         parse_positions_csv(f"symbol,shares,cost per share\n{rows}")
 
 
-def test_an_oversized_cell_is_an_error_not_a_crash():
-    with pytest.raises(ValueError, match="could not be read"):
-        parse_positions_csv(f'symbol,shares,price\n"{"x" * 200_000}",1,2\n')
+def test_an_oversized_cell_is_skipped_not_a_crash():
+    parsed = parse_positions_csv(
+        f'symbol,shares,price\n"{"x" * 200_000}",1,2\nMSFT,1,2\n'
+    )
+
+    assert [lot.symbol for lot in parsed.lots] == ["MSFT"]
+    assert "oversized value" in parsed.skipped[0].reason
 
 
 def test_random_garbage_never_raises_anything_but_value_error():
@@ -450,3 +454,42 @@ def test_collapse_skipped_joins_only_identical_neighbours():
     ]
 
     assert rows == [(2, 3, None), (4, 4, "AAPL"), (5, 5, "MSFT"), (6, 6, None)]
+
+
+@pytest.mark.parametrize(
+    "column", ["AssetClass", "Asset Category", "ClientAccountID", "Account ID"]
+)
+def test_a_price_beside_any_broker_column_is_not_a_cost(column):
+    with pytest.raises(ValueError, match="no cost column"):
+        parse_positions_csv(f"Symbol,Shares,Price,{column}\nAAPL,10,200,STK\n")
+
+
+def test_a_row_with_broken_quotes_is_skipped_and_the_rest_is_read():
+    parsed = parse_positions_csv(
+        'symbol,shares,cost per share\nAAPL,10,"100"0\nMSFT,1,400\n"NVDA,2,5\n'
+    )
+
+    assert [lot.symbol for lot in parsed.lots] == ["MSFT"]
+    assert [(s.row, s.end_row) for s in parsed.skipped] == [(2, 2), (4, 4)]
+    assert all("broken quotes" in s.reason for s in parsed.skipped)
+
+
+@pytest.mark.parametrize(
+    ("total", "cost"), [("51", Decimal("0.0051")), ("149", Decimal("0.0149"))]
+)
+def test_a_total_that_rounds_to_the_printed_cost_is_used(total, cost):
+    parsed = parse_positions_csv(
+        f"symbol,shares,cost per share,total cost\nPENY,10000,0.01,{total}\n"
+    )
+
+    assert [lot.cost_per_share for lot in parsed.lots] == [cost]
+
+
+@pytest.mark.parametrize("total", ["200", "160", "40"])
+def test_a_total_that_cannot_round_to_the_printed_cost_is_skipped(total):
+    parsed = parse_positions_csv(
+        f"symbol,shares,cost per share,total cost\nPENY,10000,0.01,{total}\n"
+    )
+
+    assert parsed.lots == []
+    assert "disagree" in parsed.skipped[0].reason

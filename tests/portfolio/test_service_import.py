@@ -323,7 +323,7 @@ async def test_a_partly_skipped_class_share_without_its_dot_is_flagged(service):
 
     assert [p.ticker for p in result.positions] == ["BRK.B"]
     assert len(result.warnings) == 1
-    assert "BRK.B is incomplete: line 3" in result.warnings[0]
+    assert "BRK.B may be incomplete: line 3" in result.warnings[0]
 
 
 @pytest.mark.parametrize("account", ["ClientAccountID", "Account Number", "AccountId"])
@@ -342,6 +342,32 @@ async def test_a_summary_hides_tax_lots_only_in_its_own_account(service, account
     ]
     assert [(s.row, s.reason) for s in result.skipped] == [
         (3, service_import.LOT_DETAIL_REASON)
+    ]
+
+
+async def test_tax_lots_are_read_when_their_summary_is_unusable(service):
+    text = (
+        "Symbol,Quantity,Cost per share,LevelOfDetail\n"
+        "AAPL,10,n/a,SUMMARY\nAAPL,4,100,LOT\nAAPL,6,150,LOT\n"
+    )
+
+    result = await _import(service, text)
+
+    assert [(p.shares, p.average_cost_basis, p.rows) for p in result.positions] == [
+        (Decimal(10), Decimal(130), [3, 4])
+    ]
+    assert "AAPL may be incomplete: line 2" in result.warnings[0]
+
+
+async def test_a_held_class_share_without_its_dot_is_named_in_a_warning(service):
+    """Adding shares by hand must use the spelling the portfolio has."""
+    await service.add_position("u", "p", "BRKB", Decimal(5), Decimal(300), None)
+
+    result = await _import(service, f"{COST_HEADER}\nBRK.B,5,300\n", confirm=False)
+
+    assert result.already_held == ["BRK.B"]
+    assert result.warnings == [
+        "BRK.B is held as BRKB. Use BRKB to add or remove its shares."
     ]
 
 

@@ -82,6 +82,11 @@ class ImportServiceMixin:
 
         await self._ensure_schema()
         held = _held_tickers(await self._read_positions(user_id, portfolio_name))
+        warnings += [
+            f"{dotted} is held as {joined}. Use {joined} to add or remove its shares."
+            for joined, dotted in JOINED_CLASS_SHARES.items()
+            if joined in held and dotted in {p.ticker for p in found}
+        ]
         new = [p for p in found if p.ticker not in held]
         saved = False
         if confirm and new:
@@ -175,7 +180,7 @@ class ImportServiceMixin:
     def _partial_warnings(
         self, parsed: ParsedPositions, rows: dict[str, list[int]]
     ) -> list[str]:
-        """Name each ticker with rows both read and skipped: its position does
+        """Name each ticker with rows both read and skipped: its position may
         not hold every share the file lists."""
         partial: dict[str, list[int]] = {}
         for skip in parsed.skipped:
@@ -190,8 +195,8 @@ class ImportServiceMixin:
             if ticker in rows:
                 partial.setdefault(ticker, []).append(skip.row)
         return [
-            f"{ticker} is incomplete: line {', '.join(map(str, lines))} for the same "
-            "ticker was skipped. See `skipped` for the reason."
+            f"{ticker} may be incomplete: line {', '.join(map(str, lines))} for the "
+            "same ticker was skipped. See `skipped` for the reason."
             for ticker, lines in sorted(partial.items())
         ]
 

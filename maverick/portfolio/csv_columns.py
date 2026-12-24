@@ -78,7 +78,7 @@ _HEADER_WORDS = set().union(*_COLUMNS.values(), _TRANSACTION_COLUMNS, _OTHER_COL
 # themselves. Beside any of these names it is a broker's market price.
 _MARKET_COLUMN = re.compile(
     r"value|mkt|market|(?<!ex)change|chng|gain|loss|today|day|last|current|unrealized"
-    r"|yield|accountn|investmentname|securitytype|assettype|qtyquantity"
+    r"|yield|account|investmentname|securitytype|asset|qtyquantity"
 )
 
 _NO_HOLDINGS = (
