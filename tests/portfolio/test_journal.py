@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 
 import pytest
+from sqlalchemy import insert
 from sqlalchemy.orm import sessionmaker
 
 from maverick.platform.config import DatabaseSettings
@@ -41,6 +42,14 @@ def factory(tmp_path):
     engine = create_engine_from_settings(settings)
     ensure_schema(engine, METADATA)
     return sessionmaker(bind=engine)
+
+
+@pytest.fixture
+def postgres_factory(portfolio_postgres_url):
+    engine = create_engine_from_settings(DatabaseSettings(url=portfolio_postgres_url))
+    ensure_schema(engine, METADATA)
+    yield sessionmaker(bind=engine)
+    engine.dispose()
 
 
 def _entry_date() -> datetime:
@@ -197,6 +206,26 @@ def test_read_trades_filters_by_symbol(factory):
 
     assert len(entries) == 1
     assert entries[0].symbol == "AAPL"
+
+
+@pytest.mark.parametrize(
+    "database",
+    ["factory", pytest.param("postgres_factory", marks=pytest.mark.integration)],
+)
+def test_read_trades_finds_symbols_stored_before_they_were_trimmed(request, database):
+    factory = request.getfixturevalue(database)
+    stored = [" AAPL ", "AAPL\n", "\u00a0AAPL\f", "AAPL", "AAPLX"]
+    with session_scope(factory) as session:
+        session.execute(
+            insert(JOURNAL_ENTRIES),
+            [
+                {"symbol": symbol, "side": "long", "entry_price": 1, "shares": 1}
+                for symbol in stored
+            ],
+        )
+    with session_scope(factory) as session:
+        found = read_trades(session, "aapl", None)
+    assert sorted(trade.symbol for trade in found) == sorted(stored[:4])
 
 
 def test_read_trades_filters_by_status(factory):

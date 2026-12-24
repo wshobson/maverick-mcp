@@ -60,8 +60,8 @@ async def portfolio_watchlist_create(
     the name first. It is saved in the local database.
 
     Args:
-        name: Name of the watchlist. Must be unique. Upper and lower case count as
-            different, so "Tech" and "tech" are two lists.
+        name: Name of the watchlist. Must be unique and not blank. Upper and lower
+            case count as different, so "Tech" and "tech" are two lists.
         description: What the list is for. Default: none. It cannot be changed later.
     """
     try:
@@ -88,14 +88,15 @@ async def portfolio_watchlist_add(
     portfolio_add_position.
 
     Returns the entry's `id`, `watchlist_id`, `symbol`, `added_at` (UTC), and `notes`.
-    An unknown `watchlist_id` returns an error. The symbol is not checked, so a
-    mistyped one is saved and later shows no price. Writes only to the local database.
+    An unknown `watchlist_id` or a blank symbol returns an error. Nothing checks that
+    the symbol exists, so a mistyped one is saved and later shows no price. Writes
+    only to the local database.
 
     Args:
         watchlist_id: ID of the watchlist, from portfolio_watchlist_list or
             portfolio_watchlist_create.
-        symbol: One stock or ETF symbol, without spaces, for example AAPL or BRK.B.
-            Saved in upper case.
+        symbol: One stock or ETF symbol, for example AAPL or BRK.B. Saved in upper
+            case, without spaces around it.
         notes: Why the symbol is worth following. Default: none.
     """
     try:
@@ -123,7 +124,7 @@ async def portfolio_watchlist_remove(watchlist_id: int, symbol: str) -> dict[str
     Args:
         watchlist_id: ID of the watchlist, from portfolio_watchlist_list.
         symbol: Symbol to remove, spelled as portfolio_watchlist_brief shows it. Upper
-            or lower case both work.
+            or lower case both work, and spaces around it are ignored.
     """
     try:
         service = _require_service()
@@ -138,10 +139,11 @@ async def portfolio_watchlist_remove(watchlist_id: int, symbol: str) -> dict[str
 async def portfolio_watchlist_brief(watchlist_id: int) -> dict[str, Any]:
     """Show the symbols on one watchlist with their current prices and notes.
 
-    Use this to see what is on a list; portfolio_watchlist_list returns only names and
-    IDs. It gives a price, not an analysis. For the day's change and volume use
-    market_data_get_quote. To rank several symbols use portfolio_compare_tickers. For
-    shares the user owns use portfolio_get_my_portfolio.
+    Use this to see what is on a list; portfolio_watchlist_list returns each list's
+    ID, name, and description, but not its symbols. It gives a price, not an analysis.
+    For the day's change and volume use market_data_get_quote. To rank several symbols
+    use portfolio_compare_tickers. For shares the user owns use
+    portfolio_get_my_portfolio.
 
     Returns `count` and `items`, in the order they were added, each with `symbol`,
     `current_price`, `notes`, and `days_on_watchlist` (full days since it was added).

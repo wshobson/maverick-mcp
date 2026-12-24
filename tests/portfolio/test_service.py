@@ -132,7 +132,12 @@ class StubMarketData:
         )
 
     async def get_price_history(
-        self, symbol: str, start: date | None, end: date | None
+        self,
+        symbol: str,
+        start: date | None,
+        end: date | None,
+        *,
+        auto_loaded: bool = False,
     ) -> pd.DataFrame:
         self.history_calls.append((symbol, start, end))
         if symbol in self._history_errors:
@@ -1113,25 +1118,37 @@ async def test_get_regime_adjusted_sizing_preserves_zero_shares_contract(
     assert market_data.history_calls[0][0] == "SPY"
 
 
-async def test_get_regime_adjusted_sizing_falls_back_to_default_regime_on_fetch_failure(
-    tmp_path,
+@pytest.mark.parametrize(
+    ("market_data", "reason"),
+    [
+        (StubMarketData(history_errors={"SPY"}), "could not be fetched"),
+        (StubMarketData(frames={"SPY": pd.DataFrame()}), "found 0"),
+        (StubMarketData(frames={"SPY": _spy_frame(n=50)}), "found 50"),
+        (
+            StubMarketData(frames={"SPY": _spy_frame().assign(Close=float("nan"))}),
+            "found 0",
+        ),
+    ],
+    ids=["failed", "empty", "too-few", "no-closes"],
+)
+async def test_get_regime_adjusted_sizing_without_a_regime_is_an_error(
+    tmp_path, market_data, reason
 ):
-    market_data = StubMarketData(history_errors={"SPY"})
+    service = _service(tmp_path, market_data=market_data)
+
+    with pytest.raises(ValueError, match="regime could not be determined") as error:
+        await service.get_regime_adjusted_sizing(100000, 50, 45, 2.0)
+
+    assert reason in str(error.value)
+
+
+async def test_get_regime_adjusted_sizing_needs_51_spy_closes(tmp_path):
+    market_data = StubMarketData(frames={"SPY": _spy_frame(n=51)})
     service = _service(tmp_path, market_data=market_data)
 
     result = await service.get_regime_adjusted_sizing(100000, 50, 45, 2.0)
 
-    assert result.regime == service.settings.risk_regime_default_fallback
-    assert result.regime_multiplier == 1.0  # bull multiplier
-
-
-async def test_get_regime_adjusted_sizing_falls_back_when_spy_history_empty(tmp_path):
-    market_data = StubMarketData(frames={"SPY": pd.DataFrame()})
-    service = _service(tmp_path, market_data=market_data)
-
-    result = await service.get_regime_adjusted_sizing(100000, 50, 45, 2.0)
-
-    assert result.regime == service.settings.risk_regime_default_fallback
+    assert result.shares > 0
 
 
 async def test_get_risk_alerts_reports_position_count_and_alerts(tmp_path):

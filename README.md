@@ -215,7 +215,7 @@ which universe was used and how many symbols came from each source. See the
 | `portfolio_watchlist_create` | Create a named watchlist (mutates). |
 | `portfolio_watchlist_add` | Add a ticker to a watchlist (mutates). |
 | `portfolio_watchlist_remove` | Remove a ticker from a watchlist (mutates). |
-| `portfolio_watchlist_brief` | Quotes and analysis for the symbols on a watchlist. |
+| `portfolio_watchlist_brief` | Prices, notes, and days on the list for the symbols on a watchlist. |
 | `portfolio_journal_add_trade` | Log a new open trade; optional ISO `entry_date` records a past trade (mutates). |
 | `portfolio_journal_close_trade` | Close an open trade; profit or loss calculated automatically (mutates). |
 | `portfolio_journal_list_trades` | List journal trades, optionally filtered. |

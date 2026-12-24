@@ -50,6 +50,7 @@ def portfolio_postgres_url(tmp_path_factory):
             "-U",
             "portfolio_test",
             "--no-locale",
+            "--encoding=UTF8",
         ],
         check=True,
         capture_output=True,

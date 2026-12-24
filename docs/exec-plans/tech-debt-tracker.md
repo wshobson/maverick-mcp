@@ -12,3 +12,4 @@ One line per item. Remove the line in the same change that removes the debt.
 | screening change-history (legacy pipeline) not ported; revisit if wanted | `maverick/screening/` | deferred |
 | Stopping the server while Finviz is blocking requests can take up to a minute: a timed-out movers lookup leaves its thread in finvizfinance's retry loop, and shutdown waits for that thread | `maverick/market_data/fetchers.py` | market data |
 | With `--host 0.0.0.0`, which the Docker image uses, the HTTP server accepts any `Host` header, so a web page could reach it through DNS rebinding; the default Compose file publishes it on `127.0.0.1` only | `maverick/server/app.py` | server |
+| `PF_DEFAULT_PORTFOLIO_NAME` changes only the `portfolio://my-holdings` resource; every tool still defaults to `My Portfolio`, so with the variable set the resource and the tools read different portfolios | `maverick/portfolio/tools.py`, `tools_import.py`, `tools_risk.py` | portfolio |

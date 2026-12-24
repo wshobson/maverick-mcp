@@ -148,6 +148,10 @@ Positions without a sector surface as `Unknown`. Portfolio snapshots expose
 dashboard keeps the `Unknown` concentration bucket visible, but that bucket
 never produces a sector-concentration alert.
 
+The risk dashboard, the risk alerts, and the position check count a holding at
+its average cost when its price cannot be fetched. Each of them lists those
+tickers in `valued_at_cost`, which is empty when every price was fetched.
+
 ## Precision Rules
 
 - Use `Decimal` for financial calculations.
@@ -219,7 +223,7 @@ processes using the same database therefore preserve acknowledged changes.
 The sector lookup happens before the transaction, so a network request does
 not hold a database lock. Failed transactions roll back.
 
-Reading a missing portfolio does not create a portfolio row. A cancelled call
+Reading or clearing a missing portfolio does not create a portfolio row. A cancelled call
 can still commit if its database worker has already started. Read the current
 holdings before retrying a cancelled mutation because its outcome may be
 unknown to the caller.
@@ -233,6 +237,11 @@ changing the trade. A closed trade cannot be closed again. In the add, close,
 and review tool results, `status` is the call's result (`success` or `error`)
 and `trade_status` is the trade's own `open` or `closed` state.
 
+A journal symbol is trimmed and stored in upper case, and a blank one is
+rejected. The same rule applies to watchlist symbols. Neither is changed in any
+other way, so `BRK.B` and `BRK-B` are different symbols in both. Rows that an
+older version saved with whitespace around the symbol are still found.
+
 Unit prices keep sub-cent precision within the existing Float storage limits.
 The service calculates profit or loss with `Decimal` and rounds the final
 amount to cents using half-up rounding. For example, 10,000 long shares entered
@@ -243,6 +252,13 @@ Exit dates cannot precede entry dates. Date-only and naive timestamps mean UTC,
 and explicit offsets are converted to UTC before storage. Historical SQLite
 rows without timezone information are interpreted as UTC because their original
 offsets cannot be recovered.
+
+A strategy tag without losing trades has a null `profit_factor`, because there
+is no loss to divide by. The `strategy_performance` table does not allow NULL in
+that column, so it stores 0 there, and infinity in rows from older versions.
+Every read returns null when `loss_count` is 0, so no migration is needed.
+`portfolio_get_strategy_performance` with `compare` ranks by expectancy, so a
+null does not affect the order.
 
 
 ## ATR position sizing and correlation
@@ -264,6 +280,12 @@ nonpositive prices, ATR, account values, or stops return an error.
 not a calibrated probability. It does not estimate execution gaps or slippage.
 Unit prices retain sub-cent precision; cash amounts are displayed to cents.
 
+`portfolio_get_regime_adjusted_sizing` reads the market regime from SPY prices.
+When they cannot be fetched, or there are fewer than 51 daily closes, it returns
+an error that says the regime could not be determined. It never falls back to a
+full-size position. The SPY prices it loads do not add SPY to the symbols that
+screens run on by default.
+
 Correlation excludes matrix diagonals by position, so a correlation of exactly
 1.0 between two distinct symbols remains in the average. Constant prices or
 other undefined correlations produce an error instead of a diversification score.
@@ -279,3 +301,6 @@ An empty database returns an empty list.
 `portfolio_watchlist_brief` returns success with no items for an existing empty
 watchlist. An unknown ID returns an error before fetching quotes, so a client
 can distinguish a missing list from an empty one.
+
+A watchlist name must not be blank. Symbols follow the same rule as journal
+symbols: trimmed, stored in upper case, and rejected when blank.

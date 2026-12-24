@@ -66,7 +66,7 @@ from maverick.portfolio.types import (
     RemoveResult,
     RiskAlertsResult,
     RiskAnalysis,
-    RiskDashboard,
+    RiskDashboardResult,
 )
 
 logger = get_logger(__name__)
@@ -238,6 +238,9 @@ class PortfolioService(
 
         def _write() -> int:
             with session_scope(self._session_factory, sqlite_immediate=True) as session:
+                # Locking creates a missing portfolio, so look for it first.
+                if find_portfolio_id(session, user_id, portfolio_name) is None:
+                    return 0
                 portfolio_id = lock_portfolio(session, user_id, portfolio_name)
                 return clear_positions(session, portfolio_id)
 
@@ -423,7 +426,7 @@ class PortfolioService(
 
     async def get_risk_dashboard(
         self, user_id: str, portfolio_name: str
-    ) -> RiskDashboard:
+    ) -> RiskDashboardResult:
         await self._ensure_schema()
         positions = await self._read_positions(user_id, portfolio_name)
         prices = await self._fetch_quote_prices([p.ticker for p in positions])

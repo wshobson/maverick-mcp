@@ -48,7 +48,11 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Session
 
-from maverick.portfolio.types import JournalEntryPayload, StrategyPerformancePayload
+from maverick.portfolio.types import (
+    JournalEntryPayload,
+    StrategyPerformancePayload,
+    clean_symbol,
+)
 
 METADATA = MetaData()
 
@@ -145,13 +149,13 @@ def insert_trade(
     tags: list[str],
     notes: str | None,
 ) -> JournalEntryPayload:
-    """Insert a new open trade row (`symbol` uppercased, `side` lowercased --
-    matches legacy `JournalService.add_trade`)."""
+    """Insert a new open trade row (`symbol` through `clean_symbol`, `side`
+    lowercased)."""
     result = cast(
         CursorResult,
         session.execute(
             insert(JOURNAL_ENTRIES).values(
-                symbol=symbol.upper(),
+                symbol=clean_symbol(symbol),
                 side=side.lower(),
                 entry_price=float(entry_price),
                 shares=float(shares),
@@ -210,15 +214,19 @@ def read_trades(
     session: Session, symbol: str | None, status: str | None
 ) -> list[JournalEntryPayload]:
     """Query journal entries by `symbol`/`status`, newest-entry-date first.
+    Stored symbols are trimmed to compare, because older versions saved the
+    whitespace they were given.
     No `limit` here and no `strategy_tag` filter -- matches legacy: both
     are applied in Python by the caller, after this full result set."""
     query = select(JOURNAL_ENTRIES)
-    if symbol is not None:
-        query = query.where(JOURNAL_ENTRIES.c.symbol == symbol.upper())
     if status is not None:
         query = query.where(JOURNAL_ENTRIES.c.status == status)
     query = query.order_by(JOURNAL_ENTRIES.c.entry_date.desc())
     rows = session.execute(query).all()
+    if symbol is not None:
+        # In Python, because SQL's `trim` knows fewer kinds of whitespace.
+        wanted = clean_symbol(symbol)
+        rows = [row for row in rows if row.symbol.strip() == wanted]
     return [_row_to_entry(row) for row in rows]
 
 
@@ -232,6 +240,9 @@ def read_closed_trades(session: Session) -> list[JournalEntryPayload]:
 
 
 def _row_to_performance(row: Any) -> StrategyPerformancePayload:
+    """`profit_factor` is None for a row without losses, whatever is stored:
+    older versions wrote infinity there, and the column is NOT NULL in every
+    existing database, so it cannot hold NULL without a migration."""
     return StrategyPerformancePayload(
         strategy_tag=row.strategy_tag,
         period=row.period,
@@ -241,7 +252,7 @@ def _row_to_performance(row: Any) -> StrategyPerformancePayload:
         avg_win=row.avg_win,
         avg_loss=row.avg_loss,
         expectancy=row.expectancy,
-        profit_factor=row.profit_factor,
+        profit_factor=row.profit_factor if row.loss_count else None,
     )
 
 
@@ -256,10 +267,11 @@ def upsert_strategy_performance(
     avg_win: float,
     avg_loss: float,
     expectancy: float,
-    profit_factor: float,
+    profit_factor: float | None,
 ) -> StrategyPerformancePayload:
     """Upsert the aggregated row for `strategy_tag` (unique constraint on
-    `strategy_tag` makes this an insert-or-update, matching legacy)."""
+    `strategy_tag` makes this an insert-or-update, matching legacy). A
+    `profit_factor` of None is stored as 0; `_row_to_performance` restores it."""
     existing = session.execute(
         select(STRATEGY_PERFORMANCE.c.id).where(
             STRATEGY_PERFORMANCE.c.strategy_tag == strategy_tag
@@ -274,7 +286,7 @@ def upsert_strategy_performance(
         "avg_win": avg_win,
         "avg_loss": avg_loss,
         "expectancy": expectancy,
-        "profit_factor": profit_factor,
+        "profit_factor": 0.0 if profit_factor is None else profit_factor,
     }
     if existing is None:
         session.execute(

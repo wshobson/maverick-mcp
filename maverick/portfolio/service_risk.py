@@ -21,10 +21,12 @@ from maverick.portfolio.types import (
     PositionRiskCheck,
     RegimeAdjustedSizing,
     RiskAlertsResult,
-    RiskDashboard,
+    RiskDashboardResult,
 )
 
 logger = get_logger(__name__)
+
+_NO_REGIME = "The market regime could not be determined, so no size was calculated"
 
 
 async def resolve_sector(market_data: MarketDataService, ticker: str) -> str | None:
@@ -69,13 +71,23 @@ def positions_to_exposures(
     ]
 
 
+def _valued_at_cost(
+    positions: list[PositionPayload], prices: dict[str, Decimal]
+) -> list[str]:
+    """Tickers for which `positions_to_exposures` uses the average cost."""
+    return [p.ticker for p in positions if p.ticker not in prices]
+
+
 def get_risk_dashboard(
     positions: list[PositionPayload],
     prices: dict[str, Decimal],
     settings: PortfolioSettings,
-) -> RiskDashboard:
+) -> RiskDashboardResult:
     exposures = positions_to_exposures(positions, prices)
-    return risk.compute_dashboard(exposures, settings)
+    return RiskDashboardResult(
+        **risk.compute_dashboard(exposures, settings).model_dump(),
+        valued_at_cost=_valued_at_cost(positions, prices),
+    )
 
 
 def check_position_risk(
@@ -88,34 +100,39 @@ def check_position_risk(
     new_sector: str | None = None,
 ) -> PositionRiskCheck:
     exposures = positions_to_exposures(positions, prices)
-    return risk.check_position_risk(
+    result = risk.check_position_risk(
         exposures, ticker, shares, entry_price, settings, new_sector
+    )
+    return result.model_copy(
+        update={"valued_at_cost": _valued_at_cost(positions, prices)}
     )
 
 
 async def detect_market_regime(
     market_data: MarketDataService, settings: PortfolioSettings
 ) -> str:
-    """SPY-based market regime, defaulting to
-    `settings.risk_regime_default_fallback` on any fetch/data failure --
-    matching the legacy router's `except Exception: regime = "bull"`."""
+    """SPY-based market regime. Raises `ValueError` when SPY prices cannot be
+    fetched or are too few to classify. The legacy router reported "bull" then,
+    which sized a trade at full risk on no evidence."""
     start = date.today() - timedelta(days=settings.risk_regime_lookback_days)
     try:
-        frame = await market_data.get_price_history("SPY", start, None)
-    except Exception:
-        logger.warning(
-            "portfolio: SPY history fetch failed, defaulting regime to %s",
-            settings.risk_regime_default_fallback,
-            exc_info=True,
+        # The user did not ask for SPY, so keep it out of the symbols they
+        # screen by default.
+        frame = await market_data.get_price_history(
+            "SPY", start, None, auto_loaded=True
         )
-        return settings.risk_regime_default_fallback
+    except Exception as exc:
+        raise ValueError(
+            f"{_NO_REGIME}: SPY prices could not be fetched ({exc})"
+        ) from exc
 
-    if frame.empty or "Close" not in frame.columns:
-        return settings.risk_regime_default_fallback
-
-    classification = risk.classify_regime(
-        frame["Close"].dropna(), settings.risk_regime_default_vix
-    )
+    closes = frame["Close"].dropna() if "Close" in frame.columns else ()
+    if len(closes) < risk.MIN_REGIME_CLOSES:
+        raise ValueError(
+            f"{_NO_REGIME}: it needs {risk.MIN_REGIME_CLOSES} daily SPY prices "
+            f"and found {len(closes)}"
+        )
+    classification = risk.classify_regime(closes, settings.risk_regime_default_vix)
     return str(classification["regime"])
 
 
@@ -142,5 +159,8 @@ def get_risk_alerts(
     exposures = positions_to_exposures(positions, prices)
     alerts = risk.generate_alerts(exposures, settings)
     return RiskAlertsResult(
-        alert_count=len(alerts), alerts=alerts, position_count=len(exposures)
+        alert_count=len(alerts),
+        alerts=alerts,
+        position_count=len(exposures),
+        valued_at_cost=_valued_at_cost(positions, prices),
     )
