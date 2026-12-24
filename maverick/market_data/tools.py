@@ -248,7 +248,8 @@ async def get_market_overview() -> dict[str, Any]:
     Use this for the market as a whole. For one ticker use market_data_get_quote.
     To find stocks by trend rules use screening_run_screens. The whole result is
     cached for 5 minutes; market_data_clear_market_cache without a ticker clears
-    it. An index or sector that Yahoo has no data for is left out.
+    it. Each index and sector change compares the last two closes that Yahoo has.
+    One with fewer than two is left out.
     """
     try:
         service = _require_service()

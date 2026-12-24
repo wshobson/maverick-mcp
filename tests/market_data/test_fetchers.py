@@ -681,7 +681,30 @@ def test_yfinance_tier_calls_download_fn_directly_not_batch_history():
 
     assert result == []
     assert len(download_calls) == 1
-    assert download_calls[0][1] == "2d"
+    assert download_calls[0][1] == "5d"
+
+
+def test_yfinance_tier_uses_the_last_two_valid_closes():
+    def frame(closes, volumes):
+        index = pd.bdate_range("2026-12-18", periods=len(closes))
+        return pd.DataFrame({"Close": closes, "Volume": volumes}, index=index)
+
+    nan = float("nan")
+    frames = {
+        "AAPL": frame([90.0, 100.0, nan, 110.0], [1.0, 2.0, nan, 4.0]),
+        "MSFT": frame([50.0, 100.0, 105.0, nan], [1.0, 2.0, 3.0, nan]),
+        "TSLA": frame([50.0, 100.0, 100.0, 101.0], [1.0, 2.0, 3.0, nan]),
+        "NVDA": frame([nan, nan, nan, 100.0], [nan, nan, nan, 4.0]),
+    }
+    tier2 = _build_yfinance_tier(lambda symbols, period: frames)
+
+    rows = {r["symbol"]: r for r in tier2("gainers", 5)}
+
+    assert {s: (r["change_percent"], r["volume"]) for s, r in rows.items()} == {
+        "AAPL": (10.0, 4),
+        "MSFT": (5.0, 3),
+        "TSLA": (1.0, 0),
+    }
 
 
 def test_build_mover_fetcher_tier2_binds_yf_download_fn_by_default():
@@ -700,7 +723,7 @@ def test_build_mover_fetcher_tier2_binds_yf_download_fn_by_default():
     result = fetcher._batch_quote_fn("losers", 3)
 
     assert result == []
-    assert download_calls == ["2d"]
+    assert download_calls == ["5d"]
 
 
 def test_build_mover_fetcher_tier2_explicit_download_fn_overrides_yf_binding():

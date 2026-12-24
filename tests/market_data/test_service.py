@@ -1,5 +1,7 @@
 """Tests for maverick.market_data.service."""
 
+import json
+import math
 from datetime import date, timedelta
 
 import pandas as pd
@@ -492,6 +494,63 @@ async def test_get_market_overview_second_call_served_from_cache(tmp_path):
 
     assert call_counts == calls_after_first_call
     assert second.volatility.vix == first.volatility.vix
+
+
+def _closes(*values: float) -> pd.DataFrame:
+    """A batch-download frame: every symbol shares the dates, gaps are NaN."""
+    index = pd.bdate_range("2026-12-18", periods=len(values), name="Date")
+    return pd.DataFrame({"Close": values, "Volume": math.nan}, index=index)
+
+
+async def test_market_overview_uses_the_last_two_valid_closes(tmp_path):
+    """Yahoo leaves a NaN row for a symbol that has no bar on a shared date."""
+    nan = math.nan
+    frames = {
+        "^GSPC": _closes(90.0, 100.0, nan, 102.0),
+        # A symbol with every bar compares the last two, not the whole window.
+        "^VIX": _closes(40.0, 30.0, 20.0, 21.0),
+        # The newest row can be the empty one.
+        "^DJI": _closes(200.0, 210.0, nan, nan),
+        # One valid close gives no change to report.
+        "^IXIC": _closes(nan, nan, nan, 50.0),
+        "XLK": _closes(80.0, 100.0, nan, 99.0),
+        "XLF": _closes(nan, nan, nan, nan),
+    }
+    service = MarketDataService(
+        _engine(tmp_path),
+        _cache(tmp_path),
+        YFinanceFetcher(
+            download_fn=lambda symbols, period="1d": {
+                s: frames[s] for s in symbols if s in frames
+            }
+        ),
+        MoverFetcher(
+            finviz_fn=lambda kind, limit: [
+                {
+                    "symbol": "GAP",
+                    "price": 10.0,
+                    "change": nan,
+                    "change_percent": 6.0,
+                    "volume": nan,
+                }
+            ]
+        ),
+    )
+    await service.clear_cache()
+
+    overview = await service.get_market_overview()
+
+    assert {s: (q.price, q.change) for s, q in overview.indices.items()} == {
+        "^GSPC": (102.0, 2.0),
+        "^VIX": (21.0, 1.0),
+        "^DJI": (210.0, 10.0),
+    }
+    assert overview.sectors == {"Technology": -1.0}
+    assert overview.top_gainers[0].change == 0.0
+    assert overview.top_gainers[0].volume == 0
+    json.dumps(overview.model_dump(), allow_nan=False)
+    # The cache holds the same finite numbers.
+    assert await service.get_market_overview() == overview
 
 
 # ---------------------------------------------------------------------------
