@@ -19,11 +19,18 @@ tools:
   - mcp__maverick__backtesting_train_ml_predictor
   - mcp__maverick__backtesting_walk_forward_analysis
   - mcp__maverick__market_data_clear_market_cache
+  - mcp__maverick__market_data_get_analyst_ratings
   - mcp__maverick__market_data_get_chart_links
+  - mcp__maverick__market_data_get_earnings
+  - mcp__maverick__market_data_get_financial_statements
+  - mcp__maverick__market_data_get_insider_trades
   - mcp__maverick__market_data_get_market_overview
+  - mcp__maverick__market_data_get_news
+  - mcp__maverick__market_data_get_options_chain
   - mcp__maverick__market_data_get_price_history
   - mcp__maverick__market_data_get_price_history_batch
   - mcp__maverick__market_data_get_quote
+  - mcp__maverick__market_data_get_sec_filings
   - mcp__maverick__market_data_get_stock_fundamentals
   - mcp__maverick__portfolio_add_position
   - mcp__maverick__portfolio_check_position_risk
@@ -35,6 +42,7 @@ tools:
   - mcp__maverick__portfolio_get_risk_alerts
   - mcp__maverick__portfolio_get_risk_dashboard
   - mcp__maverick__portfolio_get_strategy_performance
+  - mcp__maverick__portfolio_import_positions
   - mcp__maverick__portfolio_journal_add_trade
   - mcp__maverick__portfolio_journal_close_trade
   - mcp__maverick__portfolio_journal_list_trades

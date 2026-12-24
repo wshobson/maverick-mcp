@@ -19,5 +19,5 @@ remains historical evidence of the reproduced failures.
 | `maverick/portfolio/` | A | Concurrent writes, journal precision/validation, ATR units, correlation diagonals, and watchlist discovery verified. Existing documented storage precision limits still apply. |
 | `maverick/backtesting/` | B | Causal features/weights, 252-session metrics, nullable profit factors, durations, and bounded MCP responses verified. Strategy effectiveness and live execution behavior are not evaluated. |
 | `maverick/research/` | B | Citations/routing/evidence errors and actual SDK request serialization tested offline. Live provider availability and answer quality are unverified. |
-| `maverick/server/` | A | Assembly exposes 38 core or 53 full tools; real core-only installed-wheel smoke passes outside the checkout. |
+| `maverick/server/` | A | Assembly exposes 46 core or 61 full tools; real core-only installed-wheel smoke passes outside the checkout. |
 | Packaging and delivery | B | Direct wheel and sdist exclusions, extracted-source checks, and container persistence verified. CI lanes added; PyPI ownership and registry command/image pairing remain separate release gates. |

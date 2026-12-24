@@ -6,9 +6,10 @@ from typing import Any
 
 from fastmcp import FastMCP
 
-from maverick.portfolio import tools_journal
+from maverick.portfolio import tools_import, tools_journal
 from maverick.portfolio.service import PortfolioService
 from maverick.portfolio.service_journal import JournalService
+from maverick.portfolio.tools_import import portfolio_import_positions
 from maverick.portfolio.tools_journal import (
     portfolio_get_strategy_performance,
     portfolio_journal_add_trade,
@@ -22,6 +23,12 @@ _ADD_ANNOTATIONS = {
     "read_only_hint": False,
     "destructive_hint": False,
     "idempotent_hint": False,
+}
+# Idempotent, unlike the adds: an import skips tickers already held.
+_IMPORT_ANNOTATIONS = {
+    "read_only_hint": False,
+    "destructive_hint": False,
+    "idempotent_hint": True,
 }
 _REMOVE_ANNOTATIONS = {
     "read_only_hint": False,
@@ -62,6 +69,7 @@ def configure(
     """
     global _service
     _service = service
+    tools_import.configure(service)
     tools_journal.configure(journal_service)
 
 
@@ -414,12 +422,15 @@ _READ_ONLY_TOOLS = (
 
 
 def register(mcp: FastMCP) -> None:
-    """Register all twenty-one portfolio tools plus the `portfolio://my-holdings`
+    """Register all twenty-two portfolio tools plus the `portfolio://my-holdings`
     resource on `mcp`, with honest annotations."""
     for fn in _READ_ONLY_TOOLS:
         mcp.tool(name=fn.__name__, annotations=_READ_ONLY_ANNOTATIONS)(fn)
     mcp.tool(name=portfolio_add_position.__name__, annotations=_ADD_ANNOTATIONS)(
         portfolio_add_position
+    )
+    mcp.tool(name=portfolio_import_positions.__name__, annotations=_IMPORT_ANNOTATIONS)(
+        portfolio_import_positions
     )
     mcp.tool(name=portfolio_remove_position.__name__, annotations=_REMOVE_ANNOTATIONS)(
         portfolio_remove_position

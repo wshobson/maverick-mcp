@@ -19,7 +19,7 @@ Every draft uses the canonical server identity `io.github.wshobson/maverick-mcp`
 | --- | --- | --- |
 | `docker-mcp-catalog.md` | Docker MCP Catalog | Closed: `docker/mcp-registry` is archived |
 | `smithery.yaml` | Smithery | `smithery` CLI push/deploy of the config at repo root |
-| `glama.md` | Glama | Already indexed from GitHub; claim the listing |
+| `glama.md` | Glama | Claimed and building; records the settings kept on Glama |
 | `pulsemcp.md` | PulseMCP | Crawled; submissions paused (see file) |
 | `mcp-so.md` | mcp.so | Web submission form or GitHub issue |
 

@@ -206,7 +206,7 @@ scratch."
 | --- | --- | --- |
 | Docker MCP Catalog | Closed: the catalog repo is archived | none |
 | Smithery | `smithery` CLI push | Smithery account linked to the repo |
-| Glama | Indexes the repo from GitHub; claim the existing listing | Glama account |
+| Glama | Claimed; builds each release from GitHub (see `docs/generated/registry/glama.md`) | Glama account |
 | PulseMCP | Crawled; its submit page is paused and points to the official registry | none |
 | mcp.so | Web submission form | mcp.so account (or none) |
 
@@ -215,12 +215,12 @@ repository in December 2026, so
 [docker/mcp-registry#4490](https://github.com/docker/mcp-registry/pull/4490)
 cannot be merged. No replacement process had been announced.
 
-**Status (2026-09-26):** Glama already lists the repo, unclaimed, at
-<https://glama.ai/mcp/servers/@wshobson/maverick-mcp>. PulseMCP lists it from
-its own crawl at
+**Status (2026-12-24):** the Glama listing at
+<https://glama.ai/mcp/servers/wshobson/maverick-mcp> is claimed and builds.
+PulseMCP lists the server from its own crawl at
 <https://www.pulsemcp.com/servers/wshobson-maverick-financial-analysis>, with
-a stale pre-v1.0 description. Nothing has been submitted to Smithery, Glama,
-PulseMCP, or mcp.so.
+a stale pre-v1.0 description. Nothing has been submitted to Smithery, PulseMCP,
+or mcp.so.
 
 The official GitHub-hosted MCP Registry (step 2) is curated differently from
 these -- it is the canonical registry and is pushed via `mcp-publisher`, not

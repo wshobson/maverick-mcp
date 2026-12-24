@@ -58,7 +58,7 @@ CI has separate `core-wheel` and `extracted-sdist` jobs in
 [ci.yml](../../.github/workflows/ci.yml). The first builds a wheel, installs only
 its core dependencies in a fresh environment outside the checkout, confirms
 imports come from site-packages and optional packages are absent, then calls
-an offline portfolio tool through MCP. It expects 38 core tools and no research
+an offline portfolio tool through MCP. It expects 46 core tools and no research
 or backtesting tools.
 
 The source-archive job builds and extracts an sdist outside the checkout, installs

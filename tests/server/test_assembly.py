@@ -26,7 +26,7 @@ from maverick.server.assembly import build_server
 
 CORE_TOOL_NAMES = frozenset(
     {
-        # market_data (7)
+        # market_data (14)
         "market_data_get_price_history",
         "market_data_get_price_history_batch",
         "market_data_get_quote",
@@ -34,6 +34,13 @@ CORE_TOOL_NAMES = frozenset(
         "market_data_get_market_overview",
         "market_data_get_chart_links",
         "market_data_clear_market_cache",
+        "market_data_get_options_chain",
+        "market_data_get_earnings",
+        "market_data_get_news",
+        "market_data_get_financial_statements",
+        "market_data_get_insider_trades",
+        "market_data_get_sec_filings",
+        "market_data_get_analyst_ratings",
         # screening (6)
         "screening_get_bullish",
         "screening_get_bearish",
@@ -41,8 +48,9 @@ CORE_TOOL_NAMES = frozenset(
         "screening_get_all",
         "screening_get_by_criteria",
         "screening_run_screens",
-        # portfolio (21)
+        # portfolio (22)
         "portfolio_add_position",
+        "portfolio_import_positions",
         "portfolio_get_my_portfolio",
         "portfolio_remove_position",
         "portfolio_clear_portfolio",
@@ -96,10 +104,10 @@ RESEARCH_TOOL_NAMES = frozenset(
     }
 )
 
-assert len(CORE_TOOL_NAMES) == 38
+assert len(CORE_TOOL_NAMES) == 46
 assert len(BACKTESTING_TOOL_NAMES) == 12
 assert len(RESEARCH_TOOL_NAMES) == 3
-assert len(CORE_TOOL_NAMES | BACKTESTING_TOOL_NAMES | RESEARCH_TOOL_NAMES) == 53
+assert len(CORE_TOOL_NAMES | BACKTESTING_TOOL_NAMES | RESEARCH_TOOL_NAMES) == 61
 
 
 async def _tool_names(mcp) -> set[str]:
@@ -163,7 +171,7 @@ class TestCoreToolSurface:
 
 
 class TestZeroExtraDegradation:
-    """A base install (neither extra) boots with only the 38 core tools and
+    """A base install (neither extra) boots with only the 46 core tools and
     2 prompts, and never raises -- simulated by monkeypatching every copy of
     each domain's own availability probe that assembly/tools/prompts call
     (assembly.py's own imported name gates service construction; each

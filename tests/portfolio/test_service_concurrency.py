@@ -15,8 +15,10 @@ from sqlalchemy import select
 from maverick.platform.config import DatabaseSettings
 from maverick.platform.db import create_engine_from_settings
 from maverick.portfolio import service as service_module
+from maverick.portfolio import service_import
 from maverick.portfolio.data import PF_PORTFOLIOS
 from maverick.portfolio.service import PortfolioService
+from tests.portfolio import csv_samples
 
 
 @pytest.fixture(
@@ -145,6 +147,81 @@ async def test_failed_write_rolls_back_new_portfolio_and_position(
         assert connection.execute(select(PF_PORTFOLIOS)).all() == []
     added = await second.add_position("u", "p", "AAPL", Decimal("3"), Decimal("100"))
     assert added.shares == Decimal("3")
+
+
+async def test_two_imports_at_once_save_each_holding_once(services, monkeypatch):
+    """Both see an empty portfolio first, so only the check made under the
+    write lock can stop the second from adding the same holdings."""
+    first, second = services
+    barrier = threading.Barrier(2, timeout=5)
+    original_scope = service_import.session_scope
+
+    @contextmanager
+    def coordinated_scope(*args, **kwargs):
+        barrier.wait()
+        with original_scope(*args, **kwargs) as session:
+            yield session
+
+    monkeypatch.setattr(service_import, "session_scope", coordinated_scope)
+    results = await asyncio.gather(
+        first.import_positions("u", "p", csv_samples.PLAIN, True),
+        second.import_positions("u", "p", csv_samples.PLAIN, True),
+    )
+    assert sorted(result.saved for result in results) == [False, True]
+    loser = next(result for result in results if not result.saved)
+    assert loser.positions == []
+    assert loser.already_held == ["AAPL", "MSFT"]
+    stored = await first._read_positions("u", "p")
+    assert [(p.ticker, p.shares) for p in stored] == [
+        ("AAPL", Decimal("10")),
+        ("MSFT", Decimal("2.5")),
+    ]
+
+
+async def test_import_keeps_a_holding_added_while_it_looked_up_sectors(
+    services, monkeypatch
+):
+    first, second = services
+
+    async def add_meanwhile(_market_data, ticker):
+        if ticker == "MSFT":
+            monkeypatch.setattr(
+                service_import.service_risk,
+                "resolve_sector",
+                AsyncMock(return_value=None),
+            )
+            await second.add_position("u", "p", "MSFT", Decimal("1"), Decimal("7"))
+        return None
+
+    monkeypatch.setattr(service_import.service_risk, "resolve_sector", add_meanwhile)
+    result = await first.import_positions("u", "p", csv_samples.PLAIN, True)
+    assert [p.ticker for p in result.positions] == ["AAPL"]
+    assert result.already_held == ["MSFT"]
+    stored = {p.ticker: p.shares for p in await first._read_positions("u", "p")}
+    assert stored == {"AAPL": Decimal("10"), "MSFT": Decimal("1")}
+
+
+async def test_import_that_fails_midway_leaves_nothing_behind(services, monkeypatch):
+    first, second = services
+    original = service_import.upsert_position
+    written = []
+
+    def fail_on_second(session, portfolio_id, position):
+        if written:
+            raise RuntimeError("injected transaction failure")
+        original(session, portfolio_id, position)
+        written.append(position.ticker)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(service_import, "upsert_position", fail_on_second)
+        with pytest.raises(RuntimeError, match="injected transaction failure"):
+            await first.import_positions("u", "p", csv_samples.PLAIN, True)
+    assert written == ["AAPL"]
+    with first._engine.connect() as connection:
+        assert connection.execute(select(PF_PORTFOLIOS)).all() == []
+    assert await first._read_positions("u", "p") == []
+    # The lock was released, so another writer can import straight away.
+    assert (await second.import_positions("u", "p", csv_samples.PLAIN, True)).saved
 
 
 async def test_reads_of_missing_portfolio_do_not_create_it(services):

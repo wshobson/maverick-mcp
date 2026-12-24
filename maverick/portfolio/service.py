@@ -19,9 +19,11 @@ fetches; `service_risk.py` converts those into `PositionExposure`s and
 calls `risk.py`'s pure functions, plus owns the SPY-history fetch for
 regime detection.
 
-Watchlist methods are inherited from `service_watchlist.py` (same-layer sibling)."""
+Watchlist methods are inherited from `service_watchlist.py`, and the CSV import
+from `service_import.py` (same-layer siblings)."""
 
 import asyncio
+import re
 from datetime import UTC, date, datetime
 from decimal import Decimal
 
@@ -31,7 +33,12 @@ from sqlalchemy.orm import sessionmaker
 from maverick.market_data.service import MarketDataService
 from maverick.platform.db import ensure_schema, read_only_session_scope, session_scope
 from maverick.platform.telemetry import get_logger
-from maverick.portfolio import analysis, service_risk, service_watchlist
+from maverick.portfolio import (
+    analysis,
+    service_import,
+    service_risk,
+    service_watchlist,
+)
 from maverick.portfolio.config import PortfolioSettings, get_portfolio_settings
 from maverick.portfolio.data import (
     METADATA,
@@ -65,9 +72,14 @@ from maverick.portfolio.types import (
 logger = get_logger(__name__)
 
 _QUOTE_CONCURRENCY = 4
+# BRK.B, BRK/B, BRK B and BRK-B are the same class share. L, F, V and T are
+# left out because Yahoo uses them for foreign exchanges (VOD.L is London).
+_CLASS_SHARE = re.compile(r"([A-Z]{1,5})[./ -]([A-EG-KM-SUW-Z])")
 
 
-class PortfolioService(service_watchlist.WatchlistServiceMixin):
+class PortfolioService(
+    service_watchlist.WatchlistServiceMixin, service_import.ImportServiceMixin
+):
     """Domain service: position CRUD plus the three portfolio-aware analyses.
     Owns the `pf_portfolios`/`pf_positions` schema, created lazily on first
     async call (not in `__init__`), matching the screening domain's pattern.
@@ -104,9 +116,12 @@ class PortfolioService(service_watchlist.WatchlistServiceMixin):
     @staticmethod
     def _normalize_ticker(ticker: str) -> str:
         normalized = ticker.strip().upper()
+        if class_share := _CLASS_SHARE.fullmatch(normalized):
+            return ".".join(class_share.groups())
         if not normalized or not normalized.isalnum():
             raise ValueError(
-                f"Invalid ticker symbol {ticker!r}: must contain only letters and numbers"
+                f"Invalid ticker symbol {ticker!r}: must contain only letters and "
+                "numbers, or be a class share such as BRK.B"
             )
         if len(normalized) > 10:
             raise ValueError(

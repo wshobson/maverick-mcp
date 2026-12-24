@@ -108,10 +108,23 @@ def fixture_info(symbol: str) -> dict[str, Any]:
         raise ValueError("Synthetic provider failure for BAD")
     if symbol == "EMPTY":
         return {}
-    prices = {"AAPL": 150.25, "MSFT": 300.5, "SPY": 500.0, "SUBCENT": 1.006}
+    prices = {
+        "AAPL": 150.25,
+        "MSFT": 300.5,
+        "SPY": 500.0,
+        "SUBCENT": 1.006,
+        "^IRX": 4.0,
+    }
     price = control().get("quotes", {}).get(symbol, prices.get(symbol, 100.0))
     return {
+        "symbol": symbol,
+        "currency": "USD",
+        "financialCurrency": "USD",
         "currentPrice": price,
+        "dividendYield": 0.4,
+        "dividendRate": 0.6,
+        "payoutRatio": 0.12,
+        "exDividendDate": 1794441600,
         "previousClose": price - 1,
         "volume": 2_000_000,
         "longName": f"Synthetic {symbol}",
@@ -174,9 +187,114 @@ def fixture_movers(kind: str, limit: int) -> list[dict[str, Any]]:
     ][:limit]
 
 
+def _fixture_contract(kind: str, strike: float) -> dict[str, Any]:
+    return {
+        "contract_symbol": f"AAPL{kind}{strike:.0f}",
+        "strike": strike,
+        "last": 5.0,
+        "bid": 4.9,
+        "ask": 5.1,
+        "volume": 10,
+        "open_interest": 100,
+        "implied_volatility": 0.25,
+        "in_the_money": (strike < 150.25) == (kind == "C"),
+    }
+
+
+def fixture_options(symbol: str, expiration: str | None, today: str) -> dict[str, Any]:
+    """Expirations today and 30 days out; none for any symbol but AAPL."""
+    record("options", symbol, expiration=expiration)
+    if symbol != "AAPL":
+        return {}
+    later = (date.fromisoformat(today) + timedelta(days=30)).isoformat()
+    listed = [today, later]
+    if expiration not in (None, *listed):
+        return {"expirations": listed, "expiration": None}
+    strikes = [100.0 + 5 * i for i in range(20)]
+    return {
+        "expirations": listed,
+        "expiration": expiration or later,
+        "underlying": {
+            "price": 150.25,
+            "dividend_yield_percent": 0.4,
+            "market_state": "REGULAR",
+            "currency": "USD",
+        },
+        "calls": [_fixture_contract("C", strike) for strike in strikes],
+        "puts": [_fixture_contract("P", strike) for strike in strikes],
+    }
+
+
+def fixture_earnings(symbol: str) -> dict[str, Any]:
+    record("earnings", symbol)
+    return {
+        "report_dates": [(date.today() + timedelta(days=30)).isoformat()],
+        "report_date_is_estimate": True,
+        "eps_currency": "USD",
+        "eps_basis": "gaap",
+        "revenue_currency": "USD",
+        "estimates": [{"period": "0q", "eps_average": 2.0, "eps_growth": 0.05}],
+        "results": [
+            {
+                "date": (date.today() - timedelta(days=60 + 91 * i)).isoformat(),
+                "eps_estimate": 1.0,
+                "eps_reported": 1.1,
+                "surprise_percent": 10,
+            }
+            for i in range(12)
+        ],
+    }
+
+
+def fixture_news(symbol: str, count: int) -> dict[str, Any]:
+    record("news", symbol)
+    article = {
+        "title": "Synthetic headline",
+        "source": "Test wire",
+        "published": "2026-10-01T12:00:00Z",
+        "url": "https://example.test/story",
+        "summary": None,
+    }
+    return {"source": "yahoo_ticker_news", "articles": [article] * count}
+
+
+def fixture_statement(symbol: str, statement: str, period: str) -> dict[str, Any]:
+    record("statement", symbol, statement=statement, period=period)
+    return {
+        "periods": ["2025-12-31", "2024-12-31"],
+        "line_items": {
+            "Total Revenue": [100_000_000, 90_000_000],
+            "Synthetic Detail": [1, None],
+        },
+    }
+
+
+def fixture_insider_trades(symbol: str) -> list[dict[str, Any]]:
+    record("insider_trades", symbol)
+    return [{"date": "2026-10-01", "insider": "Synthetic Person", "shares": 5}] * 60
+
+
+def fixture_filings(symbol: str) -> list[dict[str, Any]]:
+    record("filings", symbol)
+    link = "https://example.test/filing_320193"
+    return [
+        {"date": "2026-10-01", "type": "8-K", "title": "Event", "url": link},
+        {"date": "2026-09-01", "type": "10-Q", "title": "Quarter", "url": link},
+    ]
+
+
+def fixture_ratings(symbol: str) -> dict[str, Any]:
+    record("ratings", symbol)
+    counts = dict.fromkeys(("strong_buy", "buy", "hold", "sell", "strong_sell"), 1)
+    return {
+        "price_targets": {"current": 150.25, "mean": 160.0},
+        "recommendations": [{"months_ago": 0, **counts}],
+    }
+
+
 def install() -> None:
     """Replace only external Yahoo and finviz fetcher bindings."""
-    from maverick.market_data import fetchers
+    from maverick.market_data import fetchers, fetchers_company
 
     for name, replacement in (
         ("_default_history_fn", fixture_history),
@@ -186,6 +304,16 @@ def install() -> None:
         ("_finviz_tier", fixture_movers),
     ):
         setattr(fetchers, name, replacement)
+    for name, replacement in (
+        ("_fetch_options", fixture_options),
+        ("_fetch_earnings", fixture_earnings),
+        ("_fetch_news", fixture_news),
+        ("_fetch_statement", fixture_statement),
+        ("_fetch_insider_trades", fixture_insider_trades),
+        ("_fetch_filings", fixture_filings),
+        ("_fetch_ratings", fixture_ratings),
+    ):
+        setattr(fetchers_company, name, replacement)
 
 
 if __name__ == "__main__":

@@ -37,6 +37,18 @@ class MarketDataSettings(BaseModel):
     overview_ttl_seconds: int = Field(
         default_factory=lambda: _env_int("MD_OVERVIEW_TTL_SECONDS", 300)
     )
+    options_ttl_seconds: int = Field(
+        default_factory=lambda: _env_int("MD_OPTIONS_TTL_SECONDS", 60)
+    )
+    news_ttl_seconds: int = Field(
+        default_factory=lambda: _env_int("MD_NEWS_TTL_SECONDS", 300)
+    )
+    # Earnings, statements, insider trades, filings, and analyst ratings.
+    company_ttl_seconds: int = Field(
+        default_factory=lambda: _env_int("MD_COMPANY_TTL_SECONDS", 21600)
+    )
+    # Used for option Greeks only when Yahoo's Treasury bill rate is missing.
+    risk_free_rate_fallback_percent: float = 4.0
     mover_limit_default: int = 10
     history_batch_max: int = 50
     indices: dict[str, str] = Field(default_factory=lambda: dict(_DEFAULT_INDICES))

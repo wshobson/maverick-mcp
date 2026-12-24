@@ -63,7 +63,12 @@ enter only through `platform/`.
   dotted class share (`BRK.B`: one to five letters, a dot, one letter)
   returns no data, `YFinanceFetcher` retries it once with Yahoo's dash
   spelling (`BRK-B`). A symbol that returns data is never rewritten, so
-  exchange suffixes such as `VOD.L` keep working.
+  exchange suffixes such as `VOD.L` keep working. Company data (options,
+  earnings, news, statements, insider trades, SEC filings, analyst ratings)
+  lives in the `*_company.py` and `service_options.py` siblings. Those reads
+  turn off yfinance's habit of returning an empty result when Yahoo fails, so
+  an outage is reported as an error and not as "no data". Option Greeks are
+  Black-Scholes estimates from `greeks.py`.
 - `technical/`: RSI, MACD, support/resistance, and full technical analysis
   built on `market_data`'s price history.
 - `screening/`: Maverick bullish, bearish, and supply/demand screens;
@@ -111,8 +116,8 @@ every domain in the import graph.
 
 ## MCP Surface
 
-- **38 core tools**: `market_data_*` (7), `screening_*` (6),
-  `portfolio_*` (21, including risk dashboard, watchlist, and journal),
+- **46 core tools**: `market_data_*` (14), `screening_*` (6),
+  `portfolio_*` (22, including CSV import, risk dashboard, watchlist, and journal),
   `technical_*` (4).
 - **12 `backtesting_*` tools** (`[backtesting]` extra).
 - **3 `research_*` tools** (`[research]` extra).
