@@ -7,13 +7,13 @@
     "url": "https://github.com/wshobson/maverick-mcp",
     "source": "github"
   },
-  "version": "1.3.0",
+  "version": "1.3.1",
   "packages": [
     {
       "registryType": "pypi",
       "registryBaseUrl": "https://pypi.org",
       "identifier": "maverick-stock-mcp",
-      "version": "1.3.0",
+      "version": "1.3.1",
       "runtimeHint": "uvx",
       "transport": {
         "type": "stdio"
@@ -41,7 +41,7 @@
     },
     {
       "registryType": "oci",
-      "identifier": "ghcr.io/wshobson/maverick-mcp:1.3.0",
+      "identifier": "ghcr.io/wshobson/maverick-mcp:1.3.1",
       "runtimeHint": "docker",
       "transport": {
         "type": "stdio"
