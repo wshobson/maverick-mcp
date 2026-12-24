@@ -177,7 +177,12 @@ class YFinanceFetcher:
 
     async def call(self, fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
         """Run the sync `fn` in a thread, with retries, behind the shared breaker."""
-        breaker = get_breaker(self._breaker_name, self._http_settings)
+        return await self._call_behind(self._breaker_name, fn, *args, **kwargs)
+
+    async def _call_behind(
+        self, breaker_name: str, fn: Callable[..., Any], *args: Any, **kwargs: Any
+    ) -> Any:
+        breaker = get_breaker(breaker_name, self._http_settings)
 
         async def _attempt() -> Any:
             last_exc: Exception | None = None
@@ -209,7 +214,11 @@ class YFinanceFetcher:
         return {symbol: _strip_tz(frame) for symbol, frame in frames.items()}
 
     async def large_caps(self, limit: int) -> list[str]:
-        return await self.call(self._large_caps_fn, limit)
+        # Its own breaker: a run without large caps still screens the user's own
+        # symbols, so screener failures must not block the history fetches.
+        return await self._call_behind(
+            f"{self._breaker_name}-screener", self._large_caps_fn, limit
+        )
 
     async def info(self, symbol: str, info_fn: InfoFn | None = None) -> dict[str, Any]:
         read = info_fn or self._info_fn

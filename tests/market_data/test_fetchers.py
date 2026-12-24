@@ -155,21 +155,29 @@ async def test_large_caps_retries_a_failed_screen():
     assert calls == 2
 
 
-async def test_large_caps_failures_open_the_shared_breaker():
-    def failing_large_caps(limit):
-        raise RuntimeError("yahoo screener down")
+async def test_an_open_screener_breaker_leaves_history_working():
+    """A run falls back to the user's own symbols when the screener is down, so
+    screener failures must not stop the history fetches of that run."""
 
-    settings = HttpSettings(breaker_failure_threshold=1, breaker_recovery_seconds=60.0)
+    def failing_large_caps(limit):
+        raise RuntimeError("screener down")
+
     fetcher = YFinanceFetcher(
+        history_fn=lambda symbol, start, end, interval: pd.DataFrame({"Close": [1.0]}),
         large_caps_fn=failing_large_caps,
         breaker_name="test-yfinance-large-caps",
-        http_settings=settings,
+        http_settings=HttpSettings(
+            breaker_failure_threshold=1, breaker_recovery_seconds=60.0
+        ),
     )
 
-    with pytest.raises(RuntimeError):
+    with pytest.raises(RuntimeError, match="screener down"):
         await fetcher.large_caps(10)
     with pytest.raises(CircuitOpenError):
         await fetcher.large_caps(10)
+
+    frame = await fetcher.history("AAPL", None, None)
+    assert frame["Close"].tolist() == [1.0]
 
 
 class _FakeEquityQuery:
