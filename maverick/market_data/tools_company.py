@@ -213,17 +213,19 @@ async def get_analyst_ratings(ticker: str) -> dict[str, Any]:
 
 
 _TOOLS = (
-    get_options_chain,
-    get_earnings,
-    get_news,
-    get_financial_statements,
-    get_insider_trades,
-    get_sec_filings,
-    get_analyst_ratings,
+    (get_options_chain, "Get options chain"),
+    (get_earnings, "Get earnings and estimates"),
+    (get_news, "Get stock news"),
+    (get_financial_statements, "Get financial statements"),
+    (get_insider_trades, "Get insider trades"),
+    (get_sec_filings, "List SEC filings"),
+    (get_analyst_ratings, "Get analyst ratings"),
 )
 
 
 def register(mcp: FastMCP) -> None:
     """Register the seven company-data tools on `mcp`."""
-    for fn in _TOOLS:
-        mcp.tool(name=f"market_data_{fn.__name__}", annotations=_ANNOTATIONS)(fn)
+    for fn, title in _TOOLS:
+        mcp.tool(
+            name=f"market_data_{fn.__name__}", title=title, annotations=_ANNOTATIONS
+        )(fn)
