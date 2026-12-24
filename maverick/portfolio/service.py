@@ -46,6 +46,7 @@ from maverick.portfolio.data import (
     delete_position,
     find_portfolio_id,
     lock_portfolio,
+    read_portfolio_names,
     read_positions,
     upsert_position,
 )
@@ -255,6 +256,15 @@ class PortfolioService(
             with read_only_session_scope(self._session_factory) as session:
                 portfolio_id = find_portfolio_id(session, user_id, portfolio_name)
                 return read_positions(session, portfolio_id) if portfolio_id else []
+
+        return await asyncio.to_thread(_read)
+
+    async def list_portfolio_names(self, user_id: str) -> list[str]:
+        await self._ensure_schema()
+
+        def _read() -> list[str]:
+            with read_only_session_scope(self._session_factory) as session:
+                return read_portfolio_names(session, user_id)
 
         return await asyncio.to_thread(_read)
 

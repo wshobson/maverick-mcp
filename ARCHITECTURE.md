@@ -116,8 +116,8 @@ every domain in the import graph.
 
 ## MCP Surface
 
-- **46 core tools**: `market_data_*` (14), `screening_*` (6),
-  `portfolio_*` (22, including CSV import, risk dashboard, watchlist, and journal),
+- **49 core tools**: `market_data_*` (14), `screening_*` (6),
+  `portfolio_*` (25, including CSV import, risk dashboard, watchlist, and journal),
   `technical_*` (4).
 - **12 `backtesting_*` tools** (`[backtesting]` extra).
 - **3 `research_*` tools** (`[research]` extra).
