@@ -234,6 +234,7 @@ class ScreeningService:
                 "so no large caps were added."
             )
         elif requested == "combined":
+            what_happened = "returned no symbols"
             try:
                 listed = await self._market_data.get_large_cap_symbols(cap)
             except Exception:
@@ -243,13 +244,14 @@ class ScreeningService:
                     exc_info=True,
                 )
                 listed = []
+                what_happened = "failed"
             if listed:
                 used = "combined"
                 large_caps = _one_spelling_per_stock([*own, *listed])[len(own) : cap]
             else:
                 note = (
-                    "Yahoo's stock screener returned no symbols, so only your "
-                    "own loaded symbols were screened."
+                    f"Yahoo's stock screener {what_happened}, so only your own "
+                    "loaded symbols were screened."
                 )
         summary = ScreenUniverse(
             requested=requested,

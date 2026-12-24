@@ -682,11 +682,16 @@ async def test_local_universe_never_asks_yahoo(tmp_path):
     )
 
 
-@pytest.mark.parametrize("error", [RuntimeError("screener down"), None])
-async def test_failed_yahoo_screen_falls_back_to_own_symbols_and_says_so(
-    tmp_path, error, caplog
+@pytest.mark.parametrize(
+    ("error", "what_happened"),
+    [
+        pytest.param(RuntimeError("screener down"), "failed", id="error"),
+        pytest.param(None, "returned no symbols", id="empty-reply"),
+    ],
+)
+async def test_no_large_caps_falls_back_to_own_symbols_and_says_why(
+    tmp_path, error, what_happened, caplog
 ):
-    """A raised error and an empty list both mean Yahoo gave us nothing."""
     market_data = StubMarketData(
         frames=_short_frames("ZETA"), large_caps=[], large_caps_error=error
     )
@@ -700,8 +705,10 @@ async def test_failed_yahoo_screen_falls_back_to_own_symbols_and_says_so(
     assert run.universe.requested == "combined"
     assert run.universe.used == "local"
     assert run.universe.symbols_large_cap == 0
-    assert run.universe.note is not None
-    assert "Yahoo" in run.universe.note
+    assert run.universe.note == (
+        f"Yahoo's stock screener {what_happened}, so only your own loaded "
+        "symbols were screened."
+    )
     if error is not None:
         assert any("screener down" in str(r.exc_info) for r in caplog.records)
 

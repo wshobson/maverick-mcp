@@ -308,8 +308,8 @@ async def screening_run_screens(
             which loads the prices only once.
         universe: Which symbols to screen. "combined" (default) is the tickers
             you have loaded, then the largest US stocks from Yahoo's screener,
-            up to 200 in total. If that screener fails, only your tickers are
-            used and `universe.note` says so. "local" is only tickers you have
+            up to 200 in total. If that screener fails or returns none, only your
+            tickers are used and `universe.note` says which. "local" is only tickers you have
             loaded, for example with market_data_get_price_history, up to 200.
     """
     try:
