@@ -1,0 +1,86 @@
+{
+  "_note": {
+    "source": "you-search on https://api.you.com/mcp/free (streamable HTTP, protocol 2026-07-28, no API key)",
+    "captured": "2026-12-24, 13:46 UTC (rate_limited) and 13:47 UTC (search)",
+    "arguments": {
+      "query": "NVIDIA quarterly earnings",
+      "count": 3,
+      "freshness": "month"
+    },
+    "transport": "Both replies came as application/json with HTTP 200, the rate limit included.",
+    "edits": "search_uuid is zeroed in both places it appears. HTTP headers and cookies are not kept. Nothing else is changed."
+  },
+  "search": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "result": {
+      "resultType": "complete",
+      "content": [
+        {
+          "type": "text",
+          "text": "{\"metadata\":{\"latency\":0.3665800560265779,\"query\":\"NVIDIA quarterly earnings\",\"search_uuid\":\"00000000-0000-0000-0000-000000000000\"},\"results\":{\"web\":[{\"description\":\"Press Release of Third Quarter 2027, Online link, (opens in new window) Webcast of Third Quarter 2027, Online link, (opens in new window) Transcript of Third Quarter 2027, PDF file, (opens in new window) CFO Commentary of Third Quarter 2027, PDF file, (opens in new window) NVIDIA Quarterly ...\",\"favicon_url\":\"https://you.com/favicon?domain=investor.nvidia.com&size=128\",\"page_age\":\"2026-12-10T18:48:26\",\"snippets\":[\"Press Release of Third Quarter 2027, Online link, (opens in new window) Webcast of Third Quarter 2027, Online link, (opens in new window) Transcript of Third Quarter 2027, PDF file, (opens in new window) CFO Commentary of Third Quarter 2027, PDF file, (opens in new window) NVIDIA Quarterly Revenue Trend of Third Quarter 2027, PDF file, (opens in new window) 10-Q of Third Quarter 2027, PDF file, (opens in new window) Presentation of Third Quarter 2027, PDF file, (opens in new window) Supplemental Financial Information of Third Quarter 2027, PDF file, (opens in new window) Second Quarter 2027 ·\",\"Press Release of Second Quarter 2027, Online link, (opens in new window) Webcast of Second Quarter 2027, Online link, (opens in new window) Transcript of Second Quarter 2027, PDF file, (opens in new window) CFO Commentary of Second Quarter 2027, PDF file, (opens in new window) NVIDIA Quarterly Revenue Trend of Second Quarter 2027, PDF file, (opens in new window) 10-Q of Second Quarter 2027, PDF file, (opens in new window) Presentation of Second Quarter 2027, PDF file, (opens in new window) First Quarter 2027 ·\"],\"title\":\"NVIDIA Corporation - Financial Info - Quarterly Results\",\"url\":\"https://investor.nvidia.com/financial-info/quarterly-results/default.aspx\"},{\"description\":\"NVIDIA (NASDAQ: NVDA) today reported revenue for the third quarter ended October 25, 2026, of $115.8 billion, up 20% from the previous quarter and up 103% from a year ago.\",\"favicon_url\":\"https://you.com/favicon?domain=investor.nvidia.com&size=128\",\"page_age\":\"2026-12-18T06:13:01\",\"snippets\":[],\"title\":\"NVIDIA Corporation - Financial Reports\",\"url\":\"https://investor.nvidia.com/financial-info/financial-reports/default.aspx\"},{\"description\":\"NVIDIA (NASDAQ: NVDA) today reported revenue for the third quarter ended October 25, 2026, of $115.8 billion, up 20% from the previous quarter and up 103% from a year ago · To receive notifications via email, enter your email address and select at least one subscription below.\",\"favicon_url\":\"https://you.com/favicon?domain=investor.nvidia.com&size=128\",\"page_age\":\"2026-11-23T15:48:03\",\"snippets\":[],\"title\":\"NVIDIA Corporation - Financial Reports\",\"url\":\"https://investor.nvidia.com/financial-info/financial-reports/\"}]}}"
+        }
+      ],
+      "structuredContent": {
+        "metadata": {
+          "latency": 0.3665800560265779,
+          "query": "NVIDIA quarterly earnings",
+          "search_uuid": "00000000-0000-0000-0000-000000000000"
+        },
+        "results": {
+          "web": [
+            {
+              "description": "Press Release of Third Quarter 2027, Online link, (opens in new window) Webcast of Third Quarter 2027, Online link, (opens in new window) Transcript of Third Quarter 2027, PDF file, (opens in new window) CFO Commentary of Third Quarter 2027, PDF file, (opens in new window) NVIDIA Quarterly ...",
+              "favicon_url": "https://you.com/favicon?domain=investor.nvidia.com&size=128",
+              "page_age": "2026-12-10T18:48:26",
+              "snippets": [
+                "Press Release of Third Quarter 2027, Online link, (opens in new window) Webcast of Third Quarter 2027, Online link, (opens in new window) Transcript of Third Quarter 2027, PDF file, (opens in new window) CFO Commentary of Third Quarter 2027, PDF file, (opens in new window) NVIDIA Quarterly Revenue Trend of Third Quarter 2027, PDF file, (opens in new window) 10-Q of Third Quarter 2027, PDF file, (opens in new window) Presentation of Third Quarter 2027, PDF file, (opens in new window) Supplemental Financial Information of Third Quarter 2027, PDF file, (opens in new window) Second Quarter 2027 ·",
+                "Press Release of Second Quarter 2027, Online link, (opens in new window) Webcast of Second Quarter 2027, Online link, (opens in new window) Transcript of Second Quarter 2027, PDF file, (opens in new window) CFO Commentary of Second Quarter 2027, PDF file, (opens in new window) NVIDIA Quarterly Revenue Trend of Second Quarter 2027, PDF file, (opens in new window) 10-Q of Second Quarter 2027, PDF file, (opens in new window) Presentation of Second Quarter 2027, PDF file, (opens in new window) First Quarter 2027 ·"
+              ],
+              "title": "NVIDIA Corporation - Financial Info - Quarterly Results",
+              "url": "https://investor.nvidia.com/financial-info/quarterly-results/default.aspx"
+            },
+            {
+              "description": "NVIDIA (NASDAQ: NVDA) today reported revenue for the third quarter ended October 25, 2026, of $115.8 billion, up 20% from the previous quarter and up 103% from a year ago.",
+              "favicon_url": "https://you.com/favicon?domain=investor.nvidia.com&size=128",
+              "page_age": "2026-12-18T06:13:01",
+              "snippets": [],
+              "title": "NVIDIA Corporation - Financial Reports",
+              "url": "https://investor.nvidia.com/financial-info/financial-reports/default.aspx"
+            },
+            {
+              "description": "NVIDIA (NASDAQ: NVDA) today reported revenue for the third quarter ended October 25, 2026, of $115.8 billion, up 20% from the previous quarter and up 103% from a year ago · To receive notifications via email, enter your email address and select at least one subscription below.",
+              "favicon_url": "https://you.com/favicon?domain=investor.nvidia.com&size=128",
+              "page_age": "2026-11-23T15:48:03",
+              "snippets": [],
+              "title": "NVIDIA Corporation - Financial Reports",
+              "url": "https://investor.nvidia.com/financial-info/financial-reports/"
+            }
+          ]
+        }
+      },
+      "isError": false,
+      "_meta": {
+        "you/usage": {
+          "extraction_mode": "none",
+          "results_returned": 3,
+          "sku": "search"
+        }
+      }
+    }
+  },
+  "rate_limited": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "result": {
+      "resultType": "complete",
+      "content": [
+        {
+          "type": "text",
+          "text": "Error: Rate limited by You.com API. Please try again later."
+        }
+      ],
+      "isError": true
+    }
+  }
+}

@@ -2,13 +2,22 @@
 
 Two endpoints, picked by whether `YDC_API_KEY` is set:
 
-- No key: the free keyless tier at `GET https://api.you.com/v1/agents/search`
-  (`count` capped locally at 50). Nothing to configure.
+- No key: the `you-search` tool on You.com's free MCP server,
+  `https://api.you.com/mcp/free` (https://you.com/docs/agents/mcp-server.md),
+  limited to 100 queries a day. Nothing to configure.
 - `YDC_API_KEY` set: the Web Search API at `POST https://ydc-index.io/v1/search`
   with an `X-API-Key` header, for higher limits.
 
 Both return `{"results": {"web": [...], "news": [...]}}` where each item has
-`url`, `title`, `description`, `snippets`, and (for news) `page_age`.
+`url`, `title`, `description`, `page_age`, and (for web) `snippets`. The MCP
+server puts that object in the tool result's `structuredContent`.
+
+The MCP call is one plain POST rather than a `fastmcp.Client` session. MCP
+2026-07-28 has no handshake and no sessions: each `tools/call` stands alone. That
+keeps both endpoints on the same `request_resilient` path, and avoids three
+things the client library does: it hides the HTTP 402 that marks the free limit,
+it logs whole messages (the query included) at DEBUG, and it adds the caller's
+trace id to the request.
 
 Requests go through `maverick.platform.http.request_resilient`, so the shared
 per-name rate limiter, circuit breaker, and retry policy apply, with the
@@ -20,6 +29,7 @@ returns so the research agents cannot tell the backends apart.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 from datetime import UTC, datetime
 from typing import Any
@@ -35,6 +45,7 @@ from maverick.research.providers.scoring import (
     financial_relevance,
     is_authoritative_source,
 )
+from maverick.research.types import SearchLimitError
 
 logger = logging.getLogger(__name__)
 
@@ -44,8 +55,29 @@ _DEFAULT_SCORE = 0.7
 _KEYLESS_MAX_COUNT = 50
 _KEYED_MAX_COUNT = 100
 
-YOUCOM_KEYLESS_URL = "https://api.you.com/v1/agents/search"
+YOUCOM_FREE_MCP_URL = "https://api.you.com/mcp/free"
 YOUCOM_KEYED_URL = "https://ydc-index.io/v1/search"
+
+_MCP_VERSION = "2026-07-28"
+_MCP_HEADERS = {
+    "Accept": "application/json, text/event-stream",
+    "MCP-Protocol-Version": _MCP_VERSION,
+    "Mcp-Method": "tools/call",
+    "Mcp-Name": "you-search",
+}
+# Generic on purpose: nothing here names this project, the user, or the install.
+_MCP_META = {
+    "io.modelcontextprotocol/protocolVersion": _MCP_VERSION,
+    "io.modelcontextprotocol/clientInfo": {"name": "mcp-client", "version": "1.0"},
+    "io.modelcontextprotocol/clientCapabilities": {},
+}
+
+_FREE_LIMIT_MESSAGE = (
+    "You.com refused the search because of its limit for use without a key: 100 "
+    "queries a day, and sometimes a short wait between searches. Try again later, "
+    "set YDC_API_KEY to use a You.com key, or switch to Exa with "
+    "RESEARCH_SEARCH_BACKEND=exa and EXA_API_KEY."
+)
 
 # You.com `freshness` values keyed by the research timeframe strings the
 # service passes around (`ResearchSettings.default_timeframe` and friends).
@@ -68,6 +100,52 @@ def freshness_for(timeframe: str | None) -> str | None:
     if timeframe is None:
         return None
     return _FRESHNESS.get(timeframe.strip().lower())
+
+
+class YouComLimitError(WebSearchError, SearchLimitError):
+    """You.com's free limit is reached."""
+
+    def __init__(self) -> None:
+        super().__init__(_FREE_LIMIT_MESSAGE)
+
+
+def _mcp_result(response: httpx.Response) -> dict[str, Any]:
+    """Return the tool result inside an MCP reply, or `{}` if there is none.
+
+    A server may answer with one JSON object or with a stream of server-sent
+    events whose last JSON-RPC message is the reply.
+    """
+    messages = [response.text]
+    if response.headers.get("content-type", "").startswith("text/event-stream"):
+        messages = [
+            line.removeprefix("data:")
+            for line in response.text.replace("\r\n", "\n").split("\n")
+            if line.startswith("data:")
+        ]
+    try:
+        reply = json.loads(messages[-1]) if messages else None
+    except ValueError:
+        raise WebSearchError("You.com returned a non-JSON response") from None
+    result = reply.get("result") if isinstance(reply, dict) else None
+    return result if isinstance(result, dict) else {}
+
+
+async def _restore_rate_limit_status(response: httpx.Response) -> None:
+    """Give a rate-limited MCP reply the HTTP 429 it stands for.
+
+    The free server reports a rate limit as a tool error with HTTP 200. With the
+    status restored, the retry policy, the circuit breaker, and the limit message
+    treat it like any other 429.
+    """
+    if response.status_code != 200:
+        return
+    await response.aread()
+    try:
+        result = _mcp_result(response)
+    except WebSearchError:
+        return
+    if result.get("isError") and "rate limited" in str(result.get("content")).lower():
+        response.status_code = 429
 
 
 class YouComSearchProvider(WebSearchProvider):
@@ -112,7 +190,6 @@ class YouComSearchProvider(WebSearchProvider):
         self, query: str, num_results: int
     ) -> tuple[str, str, dict[str, Any]]:
         """Return `(method, url, request kwargs)` for the keyless or keyed endpoint."""
-        headers = {"Accept": "application/json"}
         if self.keyed:
             body: dict[str, Any] = {
                 "query": query,
@@ -120,15 +197,25 @@ class YouComSearchProvider(WebSearchProvider):
             }
             if self.freshness is not None:
                 body["freshness"] = self.freshness
-            headers["X-API-Key"] = self.api_key
+            headers = {"Accept": "application/json", "X-API-Key": self.api_key}
             return "POST", YOUCOM_KEYED_URL, {"json": body, "headers": headers}
-        params: dict[str, Any] = {
+        arguments: dict[str, Any] = {
             "query": query,
             "count": max(1, min(num_results, _KEYLESS_MAX_COUNT)),
         }
         if self.freshness is not None:
-            params["freshness"] = self.freshness
-        return "GET", YOUCOM_KEYLESS_URL, {"params": params, "headers": headers}
+            arguments["freshness"] = self.freshness
+        message = {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {
+                "name": "you-search",
+                "arguments": arguments,
+                "_meta": _MCP_META,
+            },
+        }
+        return "POST", YOUCOM_FREE_MCP_URL, {"json": message, "headers": _MCP_HEADERS}
 
     async def search(
         self, query: str, num_results: int = 10, timeout_budget: float | None = None
@@ -146,6 +233,8 @@ class YouComSearchProvider(WebSearchProvider):
             async with create_client(
                 http_settings, transport=self._transport
             ) as client:
+                if not self.keyed:
+                    client.event_hooks = {"response": [_restore_rate_limit_status]}
                 response = await asyncio.wait_for(
                     request_resilient(
                         _BREAKER_NAME,
@@ -167,10 +256,7 @@ class YouComSearchProvider(WebSearchProvider):
             self._record_failure("error")
             status = exc.response.status_code
             if status == 429 and not self.keyed:
-                raise WebSearchError(
-                    "You.com keyless rate limit reached (HTTP 429). "
-                    "Set YDC_API_KEY for higher limits."
-                ) from None
+                raise YouComLimitError from None
             raise WebSearchError(f"You.com returned HTTP {status}") from None
         except CircuitOpenError as e:
             self._record_failure("error")
@@ -186,17 +272,30 @@ class YouComSearchProvider(WebSearchProvider):
         return results
 
     def _normalize_response(self, response: httpx.Response) -> list[dict[str, Any]]:
-        """Convert a You.com JSON response into the shared result shape."""
+        """Convert a You.com response into the shared result shape.
+
+        Error text never quotes the server, whose messages can repeat the query.
+        """
         if response.status_code in (401, 403) and self.keyed:
             raise WebSearchError(
                 f"You.com rejected YDC_API_KEY (HTTP {response.status_code})"
             )
+        if response.status_code == 402 and not self.keyed:
+            raise YouComLimitError
         if response.status_code >= 400:
             raise WebSearchError(f"You.com returned HTTP {response.status_code}")
-        try:
-            payload = response.json()
-        except ValueError:
-            raise WebSearchError("You.com returned a non-JSON response") from None
+        if self.keyed:
+            try:
+                payload = response.json()
+            except ValueError:
+                raise WebSearchError("You.com returned a non-JSON response") from None
+        else:
+            result = _mcp_result(response)
+            if result.get("isError"):
+                if "limit exceeded" in str(result.get("content")).lower():
+                    raise YouComLimitError
+                raise WebSearchError("You.com's search tool reported an error")
+            payload = result.get("structuredContent")
         block = payload.get("results") if isinstance(payload, dict) else None
         if not isinstance(block, dict):
             raise WebSearchError("You.com returned malformed results")

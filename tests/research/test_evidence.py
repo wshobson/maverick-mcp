@@ -123,3 +123,39 @@ async def test_zero_evidence_maps_through_real_graph_service_and_tool(
     assert payload["error_type"] == "insufficient_evidence"
     assert payload[argument] == "AAPL"
     synthesis_spy.assert_not_awaited()
+
+
+async def test_youcom_free_limit_reaches_the_tool_caller(monkeypatch):
+    """The provider's limit message must survive the graph, the service, and the
+    tool. The graph drops ordinary search errors."""
+    import httpx
+
+    from maverick.platform.config import HttpSettings
+    from maverick.research.agents.graph import DeepResearchAgent
+    from maverick.research.providers.youcom import YouComSearchProvider
+
+    from ._fakes import FakeChatModel
+    from .test_agents_graph import _dispatching_responder
+    from .test_youcom import _CAPTURED
+
+    search = YouComSearchProvider(
+        http_settings=HttpSettings(retries=0, rate_limit_per_second=1000.0),
+        transport=httpx.MockTransport(
+            lambda request: httpx.Response(200, json=_CAPTURED["rate_limited"])
+        ),
+    )
+    agent = DeepResearchAgent(
+        llm=FakeChatModel(responder=_dispatching_responder), search_clients=[search]
+    )
+    service = ResearchService(
+        settings=_configured_settings(), agent_factory=lambda **_kw: agent
+    )
+    monkeypatch.setattr(tools, "_service", service)
+
+    payload = await tools.research_run_comprehensive("AAPL outlook")
+
+    assert payload["status"] == "error"
+    assert payload["error_type"] == "insufficient_evidence"
+    assert "100 queries a day" in payload["error"]
+    assert "YDC_API_KEY" in payload["error"]
+    assert "EXA_API_KEY" in payload["error"]
