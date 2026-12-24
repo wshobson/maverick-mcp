@@ -23,6 +23,7 @@ from maverick.platform.db import session_scope
 from maverick.platform.telemetry import get_logger
 from maverick.portfolio import service_risk
 from maverick.portfolio.csv_import import (
+    JOINED_CLASS_SHARES,
     LOT_DETAIL_REASON,
     Lot,
     ParsedPositions,
@@ -80,7 +81,7 @@ class ImportServiceMixin:
         warnings = parsed.warnings + self._partial_warnings(parsed, rows)
 
         await self._ensure_schema()
-        held = {p.ticker for p in await self._read_positions(user_id, portfolio_name)}
+        held = _held_tickers(await self._read_positions(user_id, portfolio_name))
         new = [p for p in found if p.ticker not in held]
         saved = False
         if confirm and new:
@@ -223,7 +224,7 @@ class ImportServiceMixin:
         """Save every position not held yet, or none. Returns those saved."""
         with session_scope(self._session_factory, sqlite_immediate=True) as session:
             portfolio_id = lock_portfolio(session, user_id, portfolio_name)
-            held = {p.ticker for p in read_positions(session, portfolio_id)}
+            held = _held_tickers(read_positions(session, portfolio_id))
             new = [p for p in positions if p.ticker not in held]
             for position in new:
                 upsert_position(
@@ -234,6 +235,13 @@ class ImportServiceMixin:
                     ),
                 )
             return new
+
+
+def _held_tickers(positions: list[PositionPayload]) -> set[str]:
+    """The tickers held, plus the dotted form of a class share stored without
+    its dot: `BRK.B` used to be rejected, so it may be held as `BRKB`."""
+    held = {p.ticker for p in positions}
+    return held | {JOINED_CLASS_SHARES[t] for t in held & JOINED_CLASS_SHARES.keys()}
 
 
 def _message(

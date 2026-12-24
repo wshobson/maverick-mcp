@@ -52,7 +52,7 @@ _CASH_NAME = re.compile(r"cash|dollar|euro|pound|yen|franc|currency", re.I)
 _CASH_SYMBOLS = {"CASH", "USD", "EUR", "GBP", "CAD", "JPY", "CHF", "AUD", "HKD"}
 # Fidelity prints these without the separator. Others look like any other
 # ticker, so only the ones known to be class shares are converted.
-_JOINED_CLASS_SHARES = {
+JOINED_CLASS_SHARES = {
     "BRKA": "BRK.A",
     "BRKB": "BRK.B",
     "BFA": "BF.A",
@@ -255,7 +255,7 @@ def _read_lot(
         section.cell("cost_per_share", cells),
         section.cell("total_cost", cells),
     )
-    return Lot(row, _JOINED_CLASS_SHARES.get(symbol, symbol), shares, cost)
+    return Lot(row, JOINED_CLASS_SHARES.get(symbol, symbol), shares, cost)
 
 
 def _summary_symbols(rows: Iterable[_HoldingRow]) -> set[tuple[int, str]]:

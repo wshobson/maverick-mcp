@@ -147,6 +147,35 @@ async def test_held_tickers_are_left_alone_and_new_ones_are_added(service):
     )
 
 
+@pytest.mark.parametrize("preview_first", [True, False])
+async def test_a_class_share_held_without_its_dot_is_not_added_twice(
+    service, preview_first
+):
+    """`BRK.B` used to be rejected, so a portfolio may hold it as `BRKB`."""
+    await service.add_position("u", "p", "BRKB", Decimal(5), Decimal(300), None)
+    text = f"{COST_HEADER}\nBRK.B,5,300\nMSFT,1,400\n"
+
+    if preview_first:
+        preview = await _import(service, text, confirm=False)
+        assert preview.already_held == ["BRK.B"]
+    result = await _import(service, text)
+
+    assert result.already_held == ["BRK.B"]
+    assert set(await _stored(service)) == {"BRKB", "MSFT"}
+
+
+async def test_the_write_check_also_knows_a_class_share_without_its_dot(service):
+    await service.add_position("u", "p", "BRKB", Decimal(5), Decimal(300), None)
+    preview = await _import(service, f"{COST_HEADER}\nBRK.B,5,300\n", False, "other")
+    assert [p.ticker for p in preview.positions] == ["BRK.B"]
+    found, _ = service._combine_lots(
+        service_import.parse_positions_csv(f"{COST_HEADER}\nBRK.B,5,300\n"),
+        "2026-12-24",
+    )
+
+    assert service._write_new("u", "p", found, {}) == []
+
+
 async def test_portfolios_are_separate(service):
     await _import(service, csv_samples.PLAIN, name="one")
 

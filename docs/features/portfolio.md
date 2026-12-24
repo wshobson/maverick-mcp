@@ -100,7 +100,9 @@ to the cost basis page.
 
 Fidelity prints some class shares without a separator. `BRKA`, `BRKB`, `BFA`,
 and `BFB` are read as `BRK.A`, `BRK.B`, `BF.A`, and `BF.B`. Other class shares
-written that way are not recognized and keep the ticker in the file.
+written that way are not recognized and keep the ticker in the file. If you
+already hold one of these four without the dot, the import treats it as held and
+does not add it again.
 
 ## Cost Basis Method
 
