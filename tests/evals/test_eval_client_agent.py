@@ -6,7 +6,7 @@ from evals.tool_surface import agent_trace
 from maverick.research import tools as research_tools
 
 AGENT = Path(__file__).parents[2] / "evals/tool_surface/agent/maverick-eval-client.md"
-RESEARCH = {agent_trace.TOOL_PREFIX + tool.__name__ for tool in research_tools._TOOLS}
+RESEARCH = {agent_trace.TOOL_PREFIX + fn.__name__ for fn, _ in research_tools._TOOLS}
 
 
 def _list_under(key: str) -> list[str]:
