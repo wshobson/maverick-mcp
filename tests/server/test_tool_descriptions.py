@@ -5,6 +5,8 @@ how it behaves. The client sees nothing else before it picks a tool.
 import pytest
 from fastmcp import Client
 
+from maverick.backtesting import backtesting_extra_available
+from maverick.research import research_extra_available
 from maverick.server.assembly import build_server
 
 # Tools that read or write only the local database. Every other tool can call
@@ -38,8 +40,18 @@ DOMAINS = (
     "screening",
     "portfolio",
     "technical",
-    "backtesting",
-    "research",
+    pytest.param(
+        "backtesting",
+        marks=pytest.mark.skipif(
+            not backtesting_extra_available(), reason="[backtesting] not installed"
+        ),
+    ),
+    pytest.param(
+        "research",
+        marks=pytest.mark.skipif(
+            not research_extra_available(), reason="[research] not installed"
+        ),
+    ),
 )
 
 
@@ -93,6 +105,22 @@ async def test_every_tool_states_its_behavior_hints(domain):
         if not hints.read_only_hint:
             assert hints.destructive_hint is not None, tool.name
             assert hints.idempotent_hint is not None, tool.name
+
+
+async def test_company_tools_list_their_allowed_values():
+    tools = {tool.name: tool for tool in await _tools("market_data")}
+
+    def allowed(tool, parameter):
+        return tools[tool].input_schema["properties"][parameter]["enum"]
+
+    assert allowed("market_data_get_options_chain", "option_type") == [
+        "both",
+        "calls",
+        "puts",
+    ]
+    statements = "market_data_get_financial_statements"
+    assert allowed(statements, "statement") == ["income", "balance", "cashflow"]
+    assert allowed(statements, "period") == ["annual", "quarterly"]
 
 
 async def test_titles_are_unique():

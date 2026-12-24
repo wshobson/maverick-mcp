@@ -244,5 +244,10 @@ async def test_instructions_name_only_real_tools():
     words = set(re.findall(r"\b[a-z]+(?:_[a-z]+)*_?(?=\W)", instructions))
     mentioned = {word for word in words if "_" in word}
     assert mentioned
+    # The instructions say these are present only when their extra is installed.
+    if not backtesting_extra_available():
+        mentioned.remove("backtesting_")
+    if not research_extra_available():
+        mentioned.remove("research_")
     for word in mentioned:
         assert any(name.startswith(word) for name in names), word
