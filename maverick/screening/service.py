@@ -16,8 +16,8 @@ from maverick.platform.telemetry import get_logger
 from maverick.screening.config import ScreeningSettings, get_screening_settings
 from maverick.screening.data import (
     METADATA,
-    has_snapshot,
     read_by_criteria,
+    read_last_run,
     read_latest_all,
     read_top,
     replace_screen_snapshot,
@@ -25,6 +25,7 @@ from maverick.screening.data import (
 from maverick.screening.screens import score_bearish, score_bullish, score_supply_demand
 from maverick.screening.types import (
     AllScreeningResults,
+    LastRun,
     ScreeningCriteria,
     ScreeningResult,
     ScreenName,
@@ -92,8 +93,9 @@ class ScreeningService:
     the injected `MarketDataService` and scoring it via the pure rubrics in
     `screens.py`).
 
-    Owns the `scr_results` schema, created lazily (on first async call, not
-    in `__init__`) since construction itself should never touch the database.
+    Owns the `scr_results` and `scr_runs` tables, created lazily (on first
+    async call, not in `__init__`) since construction itself should never touch
+    the database.
     """
 
     def __init__(
@@ -131,6 +133,8 @@ class ScreeningService:
 
     def _clamp_limit(self, limit: int | None) -> int:
         resolved = limit if limit is not None else self._settings.default_limit
+        if resolved < 1:
+            raise ValueError(f"limit must be at least 1, not {resolved}")
         return min(resolved, self._settings.max_limit)
 
     # -- query methods ----------------------------------------------------
@@ -190,23 +194,34 @@ class ScreeningService:
         return await asyncio.to_thread(_read)
 
     async def get_by_criteria(
-        self, criteria: ScreeningCriteria, limit: int | None = None
+        self,
+        criteria: ScreeningCriteria,
+        limit: int | None = None,
+        screen: ScreenName = "bullish",
     ) -> list[ScreeningResult]:
+        if screen not in _SCREEN_FUNCS:
+            raise ValueError(f"Unknown screen: {screen!r}")
+        if screen == "bearish" and criteria.min_momentum_score is not None:
+            raise ValueError(
+                "min_momentum_score does not work with the bearish screen, "
+                "because its results have no momentum score"
+            )
         await self._ensure_schema()
         resolved_limit = self._clamp_limit(limit)
 
         def _read() -> list[ScreeningResult]:
             with read_only_session_scope(self._session_factory) as session:
-                return read_by_criteria(session, criteria, resolved_limit)
+                return read_by_criteria(session, criteria, resolved_limit, screen)
 
         return await asyncio.to_thread(_read)
 
-    async def has_snapshot(self, screen: ScreenName | None = None) -> bool:
+    async def get_last_run(self, screen: ScreenName) -> LastRun | None:
+        """The newest run of `screen`, or `None` when none is known."""
         await self._ensure_schema()
 
-        def _read() -> bool:
+        def _read() -> LastRun | None:
             with read_only_session_scope(self._session_factory) as session:
-                return has_snapshot(session, screen)
+                return read_last_run(session, screen)
 
         return await asyncio.to_thread(_read)
 
@@ -222,16 +237,19 @@ class ScreeningService:
         loaded counts as theirs.
         """
         cap = self._settings.universe_max
-        own = _one_spelling_per_stock(await asyncio.to_thread(self._universe_fn))[:cap]
+        loaded = _one_spelling_per_stock(await asyncio.to_thread(self._universe_fn))
+        own = loaded[:cap]
         large_caps: list[str] = []
         used: UniverseName = "local"
         note = None
+        left_out = len(loaded) - len(own)
         if requested == "combined" and len(own) >= cap:
             note = (
                 f"Your own symbols fill the limit of {cap} (SCR_UNIVERSE_MAX), "
                 "so no large caps were added."
             )
         elif requested == "combined":
+            what_happened = "returned no symbols"
             try:
                 listed = await self._market_data.get_large_cap_symbols(cap)
             except Exception:
@@ -241,14 +259,26 @@ class ScreeningService:
                     exc_info=True,
                 )
                 listed = []
-            if listed:
+                what_happened = "failed"
+            large_caps = _one_spelling_per_stock([*own, *listed])[len(own) : cap]
+            if large_caps:
                 used = "combined"
-                large_caps = _one_spelling_per_stock([*own, *listed])[len(own) : cap]
+            elif listed:
+                note = (
+                    "You had already loaded every large cap from Yahoo's stock "
+                    "screener, so none were added."
+                )
             else:
                 note = (
-                    "Yahoo's stock screener returned no symbols, so only your "
-                    "own loaded symbols were screened."
+                    f"Yahoo's stock screener {what_happened}, so only your own "
+                    "loaded symbols were screened."
                 )
+        if left_out:
+            dropped = (
+                f"You have loaded {len(loaded)} symbols, and one run screens at most "
+                f"{cap} (SCR_UNIVERSE_MAX). The last {left_out} by name were left out."
+            )
+            note = f"{dropped} {note}" if note else dropped
         summary = ScreenUniverse(
             requested=requested,
             used=used,
@@ -264,9 +294,10 @@ class ScreeningService:
         """Fetch each symbol's price history exactly once.
 
         Returns the frames keyed by symbol (only symbols whose fetch
-        succeeded) and the count of symbols whose fetch failed. Symbols in
-        `auto_loaded` are fetched as automatic loads, so storing them does
-        not add them to the user's own symbols.
+        returned bars) and the count of the other symbols: a fetch that
+        raised, or an empty frame. Symbols in `auto_loaded` are fetched as
+        automatic loads, so storing them does not add them to the user's own
+        symbols.
         """
         semaphore = asyncio.Semaphore(_HISTORY_CONCURRENCY)
         today = date.today()
@@ -291,7 +322,11 @@ class ScreeningService:
             return symbol, frame
 
         fetched = await asyncio.gather(*(_fetch(symbol) for symbol in symbols))
-        frames = {symbol: frame for symbol, frame in fetched if frame is not None}
+        frames = {
+            symbol: frame
+            for symbol, frame in fetched
+            if frame is not None and not frame.empty
+        }
         failed = len(symbols) - len(frames)
         return frames, failed
 
@@ -346,7 +381,7 @@ class ScreeningService:
         """Replace `screen`'s snapshot unless the sweep fetched zero symbols.
 
         `replace_screen_snapshot` is destructive (delete-then-insert against
-        `date_analyzed`), so a run where every fetch failed must not touch
+        `date_analyzed`), so a run that loaded no bars at all must not touch
         the table: writing zero rows for today would wipe out a prior good
         snapshot already dated today, leaving the screen with no data at
         all. Skipping preserves whatever snapshot was already persisted.

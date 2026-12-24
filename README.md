@@ -181,7 +181,7 @@ trade is a local record and does not submit an order to a broker.
 | `screening_get_bearish` | Top bearish setup results, latest snapshot. |
 | `screening_get_supply_demand` | Top supply/demand breakout results, latest snapshot. |
 | `screening_get_all` | Latest snapshot across all three screens. |
-| `screening_get_by_criteria` | Bullish results filtered by arbitrary criteria. |
+| `screening_get_by_criteria` | One screen's results, filtered by price, volume, or score. |
 | `screening_run_screens` | Recompute one screen (or all three) and persist it (mutates). |
 
 `screening_run_screens` works on a new database. Its `universe` option picks
@@ -313,6 +313,10 @@ Call `screening_run_screens` first. With no options it screens the symbols you
 have loaded plus the largest US stocks, so it works on a new database with no
 API key. The first run fetches about 200 price histories and takes about 15
 seconds.
+
+A run in which no symbol qualifies is also a result: the tools then return an
+empty list, not an older one. When a list is empty, `message` says whether the
+screen never ran or ran on a given day without a match.
 
 If you ran it with `universe="local"`, it screens only the symbols you have
 loaded. Fetch price history for your tickers first. A quote request alone does

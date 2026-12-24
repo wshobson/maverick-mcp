@@ -1,5 +1,8 @@
 """Tests for maverick.market_data.service."""
 
+import json
+import math
+import sqlite3
 from datetime import date, timedelta
 
 import pandas as pd
@@ -494,6 +497,63 @@ async def test_get_market_overview_second_call_served_from_cache(tmp_path):
     assert second.volatility.vix == first.volatility.vix
 
 
+def _closes(*values: float) -> pd.DataFrame:
+    """A batch-download frame: every symbol shares the dates, gaps are NaN."""
+    index = pd.bdate_range("2026-12-18", periods=len(values), name="Date")
+    return pd.DataFrame({"Close": values, "Volume": math.nan}, index=index)
+
+
+async def test_market_overview_uses_the_last_two_valid_closes(tmp_path):
+    """Yahoo leaves a NaN row for a symbol that has no bar on a shared date."""
+    nan = math.nan
+    frames = {
+        "^GSPC": _closes(90.0, 100.0, nan, 102.0),
+        # A symbol with every bar compares the last two, not the whole window.
+        "^VIX": _closes(40.0, 30.0, 20.0, 21.0),
+        # The newest row can be the empty one.
+        "^DJI": _closes(200.0, 210.0, nan, nan),
+        # One valid close gives no change to report.
+        "^IXIC": _closes(nan, nan, nan, 50.0),
+        "XLK": _closes(80.0, 100.0, nan, 99.0),
+        "XLF": _closes(nan, nan, nan, nan),
+    }
+    service = MarketDataService(
+        _engine(tmp_path),
+        _cache(tmp_path),
+        YFinanceFetcher(
+            download_fn=lambda symbols, period="1d": {
+                s: frames[s] for s in symbols if s in frames
+            }
+        ),
+        MoverFetcher(
+            finviz_fn=lambda kind, limit: [
+                {
+                    "symbol": "GAP",
+                    "price": 10.0,
+                    "change": nan,
+                    "change_percent": 6.0,
+                    "volume": nan,
+                }
+            ]
+        ),
+    )
+    await service.clear_cache()
+
+    overview = await service.get_market_overview()
+
+    assert {s: (q.price, q.change) for s, q in overview.indices.items()} == {
+        "^GSPC": (102.0, 2.0),
+        "^VIX": (21.0, 1.0),
+        "^DJI": (210.0, 10.0),
+    }
+    assert overview.sectors == {"Technology": -1.0}
+    assert overview.top_gainers[0].change == 0.0
+    assert overview.top_gainers[0].volume == 0
+    json.dumps(overview.model_dump(), allow_nan=False)
+    # The cache holds the same finite numbers.
+    assert await service.get_market_overview() == overview
+
+
 # ---------------------------------------------------------------------------
 # get_movers
 # ---------------------------------------------------------------------------
@@ -563,6 +623,38 @@ async def test_get_movers_unknown_kind_raises_value_error(tmp_path):
 # ---------------------------------------------------------------------------
 
 
+async def test_clear_cache_reports_a_store_that_could_not_be_cleared(
+    tmp_path, monkeypatch
+):
+    """The old quote would come back from that store, so this is no success."""
+    cache = _cache(tmp_path)
+    service = MarketDataService(
+        _engine(tmp_path), cache, YFinanceFetcher(), MoverFetcher()
+    )
+    await cache.set(generate_cache_key("md_quote", symbol="AAPL"), {"price": 1})
+
+    async def _locked(*args):
+        raise sqlite3.OperationalError("database is locked")
+
+    for name in ("delete", "delete_pattern"):
+        monkeypatch.setattr(cache._tiers[-1], name, _locked)
+
+    with pytest.raises(sqlite3.OperationalError):
+        await service.clear_cache("AAPL")
+
+
+async def test_clear_cache_takes_a_wildcard_as_a_plain_character(tmp_path):
+    cache = _cache(tmp_path)
+    service = MarketDataService(
+        _engine(tmp_path), cache, YFinanceFetcher(), MoverFetcher()
+    )
+    await cache.set(generate_cache_key("md_quote", symbol="AAPL"), {"price": 1})
+
+    assert await service.clear_cache("*") == 0
+    assert await service.clear_cache("AAP?") == 0
+    assert await service.clear_cache("AAPL") == 1
+
+
 async def test_clear_cache_with_ticker_removes_only_that_symbols_quote(tmp_path):
     engine = _engine(tmp_path)
     cache = _cache(tmp_path)
@@ -584,6 +676,32 @@ async def test_clear_cache_with_ticker_removes_only_that_symbols_quote(tmp_path)
     assert cleared == 1
     assert await cache.exists(generate_cache_key("md_quote", symbol="AAPL")) is False
     assert await cache.exists(generate_cache_key("md_quote", symbol="MSFT")) is True
+
+
+async def test_clear_cache_leaves_symbols_that_start_with_the_ticker(tmp_path):
+    symbols = ["A", "AA", "AAPL", "BRK", "BRK.B"]
+    info = {"currentPrice": 10.0, "previousClose": 9.0, "volume": 1}
+    cache = _cache(tmp_path)
+    service = MarketDataService(
+        _engine(tmp_path),
+        cache,
+        YFinanceFetcher(info_fn=lambda symbol: info),
+        MoverFetcher(),
+    )
+    for symbol in symbols:
+        await service.get_quote(symbol)
+
+    async def cached() -> list[str]:
+        keys = {s: generate_cache_key("md_quote", symbol=s) for s in symbols}
+        return [s for s, key in keys.items() if await cache.exists(key)]
+
+    assert await service.clear_cache("a") == 1
+    assert await cached() == ["AA", "AAPL", "BRK", "BRK.B"]
+    assert await service.clear_cache("BRK") == 1
+    assert await cached() == ["AA", "AAPL", "BRK.B"]
+    assert await service.clear_cache("brk.b") == 1
+    assert await cached() == ["AA", "AAPL"]
+    assert await service.clear_cache("A") == 0
 
 
 async def test_clear_cache_without_ticker_removes_all_quotes_and_overview(tmp_path):

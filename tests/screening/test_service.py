@@ -8,6 +8,7 @@ qualifying counts below are known ground truth, not guesses.
 
 import threading
 from datetime import date, timedelta
+from typing import get_args
 
 import numpy as np
 import pandas as pd
@@ -29,8 +30,10 @@ from maverick.screening.config import ScreeningSettings
 from maverick.screening.data import METADATA, replace_screen_snapshot
 from maverick.screening.service import ScreeningService
 from maverick.screening.types import (
+    LastRun,
     ScreeningCriteria,
     ScreeningResult,
+    ScreenName,
     ScreenUniverse,
 )
 
@@ -194,13 +197,8 @@ def _service(
     )
 
 
-def _seeded_service(tmp_path, n_bullish_rows: int, settings=None) -> ScreeningService:
-    """A service backed by `n_bullish_rows` directly-persisted bullish rows
-    (bypassing compute entirely), for testing query-side limit/clamp
-    behavior in isolation from the rubric pipeline."""
-    engine = _engine(tmp_path)
-    ensure_schema(engine, METADATA)
-    rows = [
+def _bullish_rows(n: int) -> list[ScreeningResult]:
+    return [
         ScreeningResult(
             symbol=f"SYM{i}",
             screen="bullish",
@@ -212,10 +210,24 @@ def _seeded_service(tmp_path, n_bullish_rows: int, settings=None) -> ScreeningSe
             flags={"close_above_sma50": True},
             reason="seeded",
         )
-        for i in range(n_bullish_rows)
+        for i in range(n)
     ]
-    with session_scope(sessionmaker(bind=engine)) as session:
-        replace_screen_snapshot(session, "bullish", date.today().isoformat(), rows)
+
+
+def _seeded_service(tmp_path, n_bullish_rows: int, settings=None) -> ScreeningService:
+    """A service backed by `n_bullish_rows` directly-persisted bullish rows
+    (bypassing compute entirely), for testing query-side limit/clamp
+    behavior in isolation from the rubric pipeline."""
+    engine = _engine(tmp_path)
+    ensure_schema(engine, METADATA)
+    if n_bullish_rows:
+        with session_scope(sessionmaker(bind=engine)) as session:
+            replace_screen_snapshot(
+                session,
+                "bullish",
+                date.today().isoformat(),
+                _bullish_rows(n_bullish_rows),
+            )
     return ScreeningService(
         engine,
         StubMarketData(frames={}),  # ty: ignore[invalid-argument-type]  # duck-typed stub
@@ -354,9 +366,20 @@ async def test_fetch_failure_is_skipped_and_logged_not_fatal(tmp_path, caplog):
     assert any("ERR" in record.message for record in caplog.records)
 
 
-async def test_zero_successful_fetches_preserves_prior_snapshot(tmp_path, caplog):
-    """When every fetch in a sweep fails, `replace_screen_snapshot` must be
-    skipped entirely, not called with an empty row list.
+@pytest.mark.parametrize(
+    "market_data",
+    [
+        StubMarketData(frames={}, errors=set(_UNIVERSE)),
+        StubMarketData(frames={symbol: pd.DataFrame() for symbol in _UNIVERSE}),
+    ],
+    ids=["every fetch raises", "every frame is empty"],
+)
+async def test_zero_successful_fetches_preserves_prior_snapshot(
+    tmp_path, caplog, market_data
+):
+    """When every fetch in a sweep fails or returns no bars,
+    `replace_screen_snapshot` must be skipped entirely, not called with an
+    empty row list.
 
     Skipping matters specifically when a good snapshot is already persisted
     for *today's* date: `replace_screen_snapshot` deletes-then-inserts by
@@ -383,10 +406,9 @@ async def test_zero_successful_fetches_preserves_prior_snapshot(tmp_path, caplog
     with session_scope(sessionmaker(bind=engine)) as session:
         replace_screen_snapshot(session, "bullish", date.today().isoformat(), good_rows)
 
-    always_failing_market_data = StubMarketData(frames={}, errors=set(_UNIVERSE))
     service = ScreeningService(
         engine,
-        always_failing_market_data,  # ty: ignore[invalid-argument-type]  # duck-typed stub
+        market_data,
         universe_fn=lambda: list(_UNIVERSE),
     )
 
@@ -439,6 +461,23 @@ async def test_get_bullish_limit_is_clamped_to_settings_max_limit(tmp_path):
     assert len(rows) == 2
 
 
+@pytest.mark.parametrize("limit", [0, -1])
+async def test_a_limit_below_one_is_rejected_by_every_getter(tmp_path, limit):
+    """A negative LIMIT means "every row" to SQLite and is an error in PostgreSQL."""
+    service = _seeded_service(tmp_path, n_bullish_rows=2)
+
+    for read in (
+        service.get_bullish(limit=limit),
+        service.get_bearish(limit=limit),
+        service.get_supply_demand(limit=limit),
+        service.get_by_criteria(ScreeningCriteria(), limit=limit),
+    ):
+        with pytest.raises(ValueError, match=f"limit must be at least 1, not {limit}"):
+            await read
+
+    assert len(await service.get_bullish(limit=1)) == 1
+
+
 async def test_get_supply_demand_min_momentum_score_filters(tmp_path):
     service = _service(tmp_path)
     await service.run_screen("supply_demand")
@@ -467,6 +506,81 @@ async def test_get_by_criteria_filters_bullish_snapshot(tmp_path):
 
     empty = await service.get_by_criteria(ScreeningCriteria(min_combined_score=200))
     assert empty == []
+
+
+async def test_get_by_criteria_filters_by_the_momentum_a_run_stored(tmp_path):
+    service = _service(tmp_path)
+    await service.run_screen("bullish")
+
+    matching = await service.get_by_criteria(ScreeningCriteria(min_momentum_score=100))
+    assert [(r.symbol, r.momentum_score) for r in matching] == [("BULL", 100.0)]
+
+    assert (
+        await service.get_by_criteria(ScreeningCriteria(min_momentum_score=101)) == []
+    )
+
+
+@pytest.mark.parametrize("screen", get_args(ScreenName))
+async def test_get_by_criteria_filters_the_chosen_screen(tmp_path, screen):
+    """Every screen stores the price, volume and score that the filters read."""
+    service = _service(tmp_path)
+    await service.run_all_screens("local")
+    everything = await service.get_by_criteria(ScreeningCriteria(), screen=screen)
+    assert everything
+    assert {row.screen for row in everything} == {screen}
+
+    best = everything[0]
+    volume = best.indicators["volume"]
+    assert volume is not None
+    met = {
+        "max_price": best.close,
+        "min_volume": int(volume),
+        "min_combined_score": best.combined_score,
+    }
+    matching = await service.get_by_criteria(ScreeningCriteria(**met), screen=screen)
+    assert best in matching
+
+    for missed in (
+        {"max_price": min(row.close for row in everything) - 0.01},
+        {"min_volume": 10**12},
+        {"min_combined_score": best.combined_score + 1},
+    ):
+        criteria = ScreeningCriteria(**{**met, **missed})
+        assert await service.get_by_criteria(criteria, screen=screen) == [], missed
+
+
+async def test_get_by_criteria_filters_supply_demand_by_momentum(tmp_path):
+    service = _service(tmp_path)
+    await service.run_screen("supply_demand")
+    [row] = await service.get_supply_demand()
+    assert row.momentum_score is not None
+
+    for minimum, expected in (
+        (row.momentum_score, [row]),
+        (row.momentum_score + 1, []),
+    ):
+        criteria = ScreeningCriteria(min_momentum_score=minimum)
+        found = await service.get_by_criteria(criteria, screen="supply_demand")
+        assert found == expected
+
+
+async def test_get_by_criteria_rejects_a_momentum_filter_for_bearish(tmp_path):
+    """Bearish rows have no momentum score, so the filter could never match."""
+    service = _service(tmp_path)
+    await service.run_screen("bearish")
+
+    with pytest.raises(ValueError, match="min_momentum_score does not work with"):
+        await service.get_by_criteria(
+            ScreeningCriteria(min_momentum_score=0), screen="bearish"
+        )
+
+
+async def test_get_by_criteria_rejects_an_unknown_screen(tmp_path):
+    with pytest.raises(ValueError, match="Unknown screen: 'bogus'"):
+        await _service(tmp_path).get_by_criteria(
+            ScreeningCriteria(),
+            screen="bogus",  # ty: ignore[invalid-argument-type]
+        )
 
 
 async def test_get_by_criteria_limit_is_clamped_to_settings_max_limit(tmp_path):
@@ -623,6 +737,26 @@ async def test_large_cap_the_user_already_loaded_counts_as_their_own(tmp_path):
     assert market_data.auto_loaded == {"AAPL"}
 
 
+async def test_large_caps_that_are_all_loaded_already_add_nothing(tmp_path):
+    market_data = StubMarketData(
+        frames=_short_frames("MSFT", "BRK.B"), large_caps=["MSFT", "BRK-B"]
+    )
+    service = _service(tmp_path, market_data=market_data, universe=["MSFT", "BRK.B"])
+
+    run = await service.run_screen("bullish")
+
+    assert run.universe == ScreenUniverse(
+        requested="combined",
+        used="local",
+        symbols_local=2,
+        symbols_large_cap=0,
+        note=(
+            "You had already loaded every large cap from Yahoo's stock screener, "
+            "so none were added."
+        ),
+    )
+
+
 async def test_class_share_spelled_two_ways_is_screened_once(tmp_path):
     """Yahoo's screener says BRK-B; the user may have loaded BRK.B."""
     market_data = StubMarketData(
@@ -636,6 +770,36 @@ async def test_class_share_spelled_two_ways_is_screened_once(tmp_path):
     assert run.symbols_screened == 2
     assert run.universe.symbols_local == 1
     assert run.universe.symbols_large_cap == 1
+
+
+@pytest.mark.parametrize(
+    ("universe", "large_caps_note"),
+    [
+        ("local", ""),
+        (
+            "combined",
+            " Your own symbols fill the limit of 2 (SCR_UNIVERSE_MAX), so no large "
+            "caps were added.",
+        ),
+    ],
+)
+async def test_own_symbols_past_the_cap_are_reported(
+    tmp_path, universe, large_caps_note
+):
+    service = _service(
+        tmp_path,
+        market_data=StubMarketData(frames=_short_frames("AAA", "BBB")),
+        universe=["AAA", "BBB", "CCC", "DDD", "EEE"],
+        settings=ScreeningSettings(universe_max=2),
+    )
+
+    run = await service.run_screen("bullish", universe)
+
+    assert run.universe.symbols_local == 2
+    assert run.universe.note == (
+        "You have loaded 5 symbols, and one run screens at most 2 "
+        "(SCR_UNIVERSE_MAX). The last 3 by name were left out." + large_caps_note
+    )
 
 
 async def test_local_universe_never_asks_yahoo(tmp_path):
@@ -653,11 +817,16 @@ async def test_local_universe_never_asks_yahoo(tmp_path):
     )
 
 
-@pytest.mark.parametrize("error", [RuntimeError("screener down"), None])
-async def test_failed_yahoo_screen_falls_back_to_own_symbols_and_says_so(
-    tmp_path, error, caplog
+@pytest.mark.parametrize(
+    ("error", "what_happened"),
+    [
+        pytest.param(RuntimeError("screener down"), "failed", id="error"),
+        pytest.param(None, "returned no symbols", id="empty-reply"),
+    ],
+)
+async def test_no_large_caps_falls_back_to_own_symbols_and_says_why(
+    tmp_path, error, what_happened, caplog
 ):
-    """A raised error and an empty list both mean Yahoo gave us nothing."""
     market_data = StubMarketData(
         frames=_short_frames("ZETA"), large_caps=[], large_caps_error=error
     )
@@ -671,8 +840,10 @@ async def test_failed_yahoo_screen_falls_back_to_own_symbols_and_says_so(
     assert run.universe.requested == "combined"
     assert run.universe.used == "local"
     assert run.universe.symbols_large_cap == 0
-    assert run.universe.note is not None
-    assert "Yahoo" in run.universe.note
+    assert run.universe.note == (
+        f"Yahoo's stock screener {what_happened}, so only your own loaded "
+        "symbols were screened."
+    )
     if error is not None:
         assert any("screener down" in str(r.exc_info) for r in caplog.records)
 
@@ -755,18 +926,46 @@ async def test_large_caps_a_screen_loaded_never_become_the_local_universe(tmp_pa
 
 
 # ---------------------------------------------------------------------------
-# has_snapshot
+# get_last_run: tell "never run" from "ran, and nothing qualified"
 # ---------------------------------------------------------------------------
 
 
-async def test_has_snapshot_is_false_until_a_run_stores_rows(tmp_path):
-    service = _service(tmp_path)
+async def test_a_run_with_no_match_hides_older_results_and_is_recorded(tmp_path):
+    service = _seeded_service(tmp_path, n_bullish_rows=0)
+    yesterday = (date.today() - timedelta(days=1)).isoformat()
+    with session_scope(service._session_factory) as session:
+        replace_screen_snapshot(session, "bullish", yesterday, _bullish_rows(1))
 
-    assert not await service.has_snapshot()
-    assert not await service.has_snapshot("bullish")
+    assert [r.symbol for r in await service.get_bullish()] == ["SYM0"]
+    assert await service.get_last_run("bearish") is None
 
-    await service.run_screen("bullish")
+    service._market_data = StubMarketData({"SHORT": _short_frame()})  # ty: ignore[invalid-assignment]  # duck-typed stub
+    service._universe_fn = lambda: ["SHORT"]
+    await service.run_screen("bullish", "local")
 
-    assert await service.has_snapshot()
-    assert await service.has_snapshot("bullish")
-    assert not await service.has_snapshot("bearish")
+    assert await service.get_bullish() == []
+    assert (await service.get_all()).bullish == []
+    last_run = await service.get_last_run("bullish")
+    assert last_run == LastRun(
+        date_analyzed=date.today().isoformat(), symbols_qualified=0
+    )
+
+
+async def test_a_symbol_without_bars_counts_as_failed(tmp_path):
+    frames = {"BULL": _bullish_frame(), "EMPTY": pd.DataFrame()}
+    service = _service(
+        tmp_path, market_data=StubMarketData(frames), universe=list(frames)
+    )
+
+    run = await service.run_screen("bullish", "local")
+
+    assert (run.symbols_screened, run.symbols_failed) == (2, 1)
+    assert [r.symbol for r in await service.get_bullish()] == ["BULL"]
+
+
+async def test_a_run_that_loads_no_prices_is_not_recorded(tmp_path):
+    service = _service(tmp_path, universe=["ERR"])
+
+    await service.run_screen("bullish", "local")
+
+    assert await service.get_last_run("bullish") is None

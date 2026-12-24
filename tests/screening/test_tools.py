@@ -1,6 +1,7 @@
 """Tests for maverick.screening.tools."""
 
-from typing import Any
+from functools import partial
+from typing import Any, get_args
 
 import pytest
 from fastmcp import Client, FastMCP
@@ -8,6 +9,7 @@ from fastmcp import Client, FastMCP
 from maverick.screening import tools
 from maverick.screening.config import ScreeningSettings
 from maverick.screening.types import (
+    LastRun,
     ScreeningCriteria,
     ScreeningResult,
     ScreenName,
@@ -76,12 +78,18 @@ class StubService:
         self.bearish_calls: list[tuple[int | None, int | None]] = []
         self.supply_demand_calls: list[tuple[int | None, float | None]] = []
         self.all_calls = 0
-        self.criteria_calls: list[tuple[ScreeningCriteria, int | None]] = []
+        self.criteria_calls: list[tuple[ScreeningCriteria, int | None, str]] = []
         self.run_screen_calls: list[str] = []
         self.run_all_calls = 0
         self.universes: list[str] = []
-        self.snapshot_calls: list[str | None] = []
-        self.snapshot_exists = True
+        self.last_run_calls: list[str] = []
+        # The newest run of each screen; every screen has stored results.
+        stored = LastRun(date_analyzed="2026-07-19", symbols_qualified=1)
+        self.last_runs: dict[str, LastRun | None] = {
+            "bullish": stored,
+            "bearish": stored,
+            "supply_demand": stored,
+        }
 
         self.bullish_result = [_result("AAPL", "bullish", 90)]
         self.bearish_result = [_result("XOM", "bearish", 80)]
@@ -95,6 +103,7 @@ class StubService:
         }
 
         self.raise_on_bullish: Exception | None = None
+        self.raise_on_criteria: Exception | None = None
         self.raise_on_run_screen: Exception | None = None
 
     async def get_bullish(
@@ -128,9 +137,14 @@ class StubService:
         )
 
     async def get_by_criteria(
-        self, criteria: ScreeningCriteria, limit: int | None = None
+        self,
+        criteria: ScreeningCriteria,
+        limit: int | None = None,
+        screen: str = "bullish",
     ) -> list[ScreeningResult]:
-        self.criteria_calls.append((criteria, limit))
+        self.criteria_calls.append((criteria, limit, screen))
+        if self.raise_on_criteria is not None:
+            raise self.raise_on_criteria
         return self.criteria_result
 
     async def run_screen(self, screen: str, universe: str = "combined") -> ScreenRun:
@@ -145,9 +159,9 @@ class StubService:
         self.universes.append(universe)
         return self.run_all_result
 
-    async def has_snapshot(self, screen: str | None = None) -> bool:
-        self.snapshot_calls.append(screen)
-        return self.snapshot_exists
+    async def get_last_run(self, screen: str) -> LastRun | None:
+        self.last_run_calls.append(screen)
+        return self.last_runs[screen]
 
 
 @pytest.fixture
@@ -205,84 +219,90 @@ async def test_get_bullish_with_results_has_no_message(stub_service):
     result = await tools.screening_get_bullish()
 
     assert "message" not in result
-    assert stub_service.snapshot_calls == []
+    assert stub_service.last_run_calls == []
 
 
 # ---------------------------------------------------------------------------
-# read tools before any snapshot exists: say to run the screens
+# empty results: never run, nothing qualified, or only the filter left nothing
 # ---------------------------------------------------------------------------
 
+_EMPTY_READS = [
+    ("bullish", "bullish_result", tools.screening_get_bullish),
+    ("bearish", "bearish_result", tools.screening_get_bearish),
+    ("supply_demand", "supply_demand_result", tools.screening_get_supply_demand),
+    ("bullish", "criteria_result", tools.screening_get_by_criteria),
+    (
+        "bearish",
+        "criteria_result",
+        partial(tools.screening_get_by_criteria, screen="bearish"),
+    ),
+]
+_NOTHING_QUALIFIED = LastRun(date_analyzed="2026-12-23", symbols_qualified=0)
 
-def _assert_says_to_run_screens(result: dict[str, Any]) -> None:
-    assert result["status"] == "success"
-    assert "screening_run_screens" in result["message"]
+
+@pytest.mark.parametrize(("screen", "result_name", "tool"), _EMPTY_READS)
+async def test_empty_result_before_any_run_says_to_run_the_screens(
+    stub_service, screen, result_name, tool
+):
+    setattr(stub_service, result_name, [])
+    stub_service.last_runs[screen] = None
+
+    assert await tool() == {
+        "status": "success",
+        "results": [],
+        "count": 0,
+        "message": (
+            f"No run of the {screen} screen is recorded. Call "
+            "screening_run_screens to calculate results."
+        ),
+    }
 
 
-async def test_get_bullish_with_no_snapshot_says_to_run_the_screens(stub_service):
-    stub_service.bullish_result = []
-    stub_service.snapshot_exists = False
+@pytest.mark.parametrize(("screen", "result_name", "tool"), _EMPTY_READS)
+async def test_empty_result_after_a_run_with_no_match_gives_the_date(
+    stub_service, screen, result_name, tool
+):
+    setattr(stub_service, result_name, [])
+    stub_service.last_runs[screen] = _NOTHING_QUALIFIED
 
-    result = await tools.screening_get_bullish()
+    result = await tool()
 
-    _assert_says_to_run_screens(result)
     assert result["results"] == []
-    assert result["count"] == 0
-    assert stub_service.snapshot_calls == ["bullish"]
+    assert result["message"] == (
+        f"The {screen} screen ran on 2026-12-23 and no symbol qualified."
+    )
 
 
-async def test_get_bullish_with_a_snapshot_and_no_match_is_a_plain_empty_list(
-    stub_service,
+@pytest.mark.parametrize(("screen", "result_name", "tool"), _EMPTY_READS)
+async def test_a_filter_that_leaves_nothing_is_a_plain_empty_list(
+    stub_service, screen, result_name, tool
 ):
-    stub_service.bullish_result = []
+    setattr(stub_service, result_name, [])
 
-    result = await tools.screening_get_bullish(min_score=999)
-
-    assert result == {"status": "success", "results": [], "count": 0}
+    assert await tool() == {"status": "success", "results": [], "count": 0}
 
 
-async def test_get_bearish_with_no_snapshot_says_to_run_the_screens(stub_service):
-    stub_service.bearish_result = []
-    stub_service.snapshot_exists = False
-
-    _assert_says_to_run_screens(await tools.screening_get_bearish())
-    assert stub_service.snapshot_calls == ["bearish"]
-
-
-async def test_get_supply_demand_with_no_snapshot_says_to_run_the_screens(
-    stub_service,
-):
-    stub_service.supply_demand_result = []
-    stub_service.snapshot_exists = False
-
-    _assert_says_to_run_screens(await tools.screening_get_supply_demand())
-    assert stub_service.snapshot_calls == ["supply_demand"]
-
-
-async def test_get_by_criteria_with_no_snapshot_says_to_run_the_screens(stub_service):
-    stub_service.criteria_result = []
-    stub_service.snapshot_exists = False
-
-    _assert_says_to_run_screens(await tools.screening_get_by_criteria())
-    assert stub_service.snapshot_calls == ["bullish"]
-
-
-async def test_get_all_with_no_snapshot_says_to_run_the_screens(stub_service):
-    stub_service.bullish_result = []
+async def test_get_all_explains_each_empty_list(stub_service):
     stub_service.bearish_result = []
     stub_service.supply_demand_result = []
-    stub_service.snapshot_exists = False
+    stub_service.last_runs["bearish"] = _NOTHING_QUALIFIED
+    stub_service.last_runs["supply_demand"] = None
 
     result = await tools.screening_get_all()
 
-    _assert_says_to_run_screens(result)
-    assert result["bullish"] == result["bearish"] == result["supply_demand"] == []
+    assert result["status"] == "success"
+    assert len(result["bullish"]) == 1
+    assert result["message"] == (
+        "The bearish screen ran on 2026-12-23 and no symbol qualified. "
+        "No run of the supply_demand screen is recorded. Call "
+        "screening_run_screens to calculate results."
+    )
+    assert stub_service.last_run_calls == ["bearish", "supply_demand"]
 
 
-async def test_get_all_with_one_stored_screen_has_no_message(stub_service):
-    stub_service.bullish_result = []
-    stub_service.supply_demand_result = []
-
+async def test_get_all_with_results_in_every_list_has_no_message(stub_service):
     assert "message" not in await tools.screening_get_all()
+    assert stub_service.last_run_calls == []
 
 
 # ---------------------------------------------------------------------------
@@ -348,7 +368,7 @@ async def test_get_by_criteria_builds_criteria_and_returns_payload(stub_service)
     assert result["count"] == 1
     assert result["results"][0]["symbol"] == "GOOG"
     assert len(stub_service.criteria_calls) == 1
-    criteria, limit = stub_service.criteria_calls[0]
+    criteria, limit, _screen = stub_service.criteria_calls[0]
     assert criteria == ScreeningCriteria(
         min_momentum_score=60.0,
         min_volume=1_000_000,
@@ -361,9 +381,37 @@ async def test_get_by_criteria_builds_criteria_and_returns_payload(stub_service)
 async def test_get_by_criteria_defaults(stub_service):
     await tools.screening_get_by_criteria()
 
-    criteria, limit = stub_service.criteria_calls[0]
-    assert criteria == ScreeningCriteria()
-    assert limit == 20
+    assert stub_service.criteria_calls == [(ScreeningCriteria(), 20, "bullish")]
+
+
+@pytest.mark.parametrize("screen", get_args(ScreenName))
+async def test_get_by_criteria_filters_the_chosen_screen(stub_service, screen):
+    await tools.screening_get_by_criteria(screen=screen, max_price=50.0)
+
+    assert stub_service.criteria_calls == [
+        (ScreeningCriteria(max_price=50.0), 20, screen)
+    ]
+
+
+async def test_get_by_criteria_lists_the_screens_and_returns_the_error_payload(
+    stub_service,
+):
+    stub_service.raise_on_criteria = ValueError("Unknown screen: 'bogus'")
+    mcp = FastMCP("test")
+    tools.register(mcp)
+
+    async with Client(mcp) as client:
+        [tool] = [
+            t
+            for t in await client.list_tools()
+            if t.name == "screening_get_by_criteria"
+        ]
+        result = await client.call_tool(tool.name, {"screen": "bogus"})
+
+    screen = tool.input_schema["properties"]["screen"]
+    assert screen["enum"] == list(get_args(ScreenName))
+    assert screen["default"] == "bullish"
+    assert result.data == {"status": "error", "error": "Unknown screen: 'bogus'"}
 
 
 # ---------------------------------------------------------------------------
@@ -433,12 +481,43 @@ async def test_run_screens_reports_a_fallback_to_local_symbols(stub_service):
     assert result["universe"]["note"] == note
 
 
-async def test_run_screens_unknown_universe_returns_error_payload(stub_service):
-    stub_service.raise_on_run_screen = ValueError("Unknown universe: 'sp500'")
+async def test_run_screens_schema_lists_the_allowed_values(stub_service):
+    mcp = FastMCP("test")
+    tools.register(mcp)
 
-    result = await tools.screening_run_screens(screen="bullish", universe="sp500")
+    async with Client(mcp) as client:
+        [tool] = [
+            t for t in await client.list_tools() if t.name == "screening_run_screens"
+        ]
 
-    assert result == {"status": "error", "error": "Unknown universe: 'sp500'"}
+    screen, universe = (
+        tool.input_schema["properties"][name] for name in ("screen", "universe")
+    )
+    assert screen["anyOf"][0]["enum"] == list(get_args(ScreenName))
+    assert screen["default"] is None
+    assert universe["enum"] == list(get_args(UniverseName))
+    assert universe["default"] == "combined"
+
+
+@pytest.mark.parametrize(
+    ("arguments", "error"),
+    [
+        ({"screen": "bogus"}, "Unknown screen: 'bogus'"),
+        ({"screen": "bullish", "universe": "sp500"}, "Unknown universe: 'sp500'"),
+    ],
+)
+async def test_run_screens_returns_the_error_payload_for_other_values(
+    stub_service, arguments, error
+):
+    """The schema lists the values, but the service is what checks them."""
+    stub_service.raise_on_run_screen = ValueError(error)
+    mcp = FastMCP("test")
+    tools.register(mcp)
+
+    async with Client(mcp) as client:
+        result = await client.call_tool("screening_run_screens", arguments)
+
+    assert result.data == {"status": "error", "error": error}
 
 
 def _assert_explains_how_to_add_symbols(result: dict[str, Any]) -> None:

@@ -1,8 +1,9 @@
 """MCP tool registrations for screening. Top layer: imports service and below."""
 
-from typing import Any, cast
+from typing import Annotated, Any, cast
 
 from fastmcp import FastMCP
+from pydantic import Field
 
 from maverick.screening.service import ScreeningService
 from maverick.screening.types import (
@@ -34,15 +35,17 @@ _NO_LOCAL_SYMBOLS_ERROR = (
 # `combined` is empty only when Yahoo's screener gave nothing and the user
 # has loaded nothing either.
 _NO_SYMBOLS_ERROR = (
-    "Yahoo's stock screener returned no symbols and none are loaded locally, "
-    "so there is nothing to screen. Try again later, or " + _ADD_SYMBOLS_HINT
+    "Yahoo's stock screener failed or returned no symbols, and none are loaded "
+    "locally, so there is nothing to screen. Try again later, or " + _ADD_SYMBOLS_HINT
 )
-# A run in which no symbol qualifies stores no rows either, so the message
-# covers both cases.
-_NO_SNAPSHOT_MESSAGE = (
-    "No screening results are stored. Run screening_run_screens to compute "
-    "them. If you already ran it, no symbol qualified."
-)
+_SCREENS: tuple[ScreenName, ...] = ("bullish", "bearish", "supply_demand")
+
+# The schema lists these values, but the service is what checks them, so that a
+# wrong one returns the usual error payload.
+_Screen = Annotated[
+    str, Field(json_schema_extra={"enum": ["bullish", "bearish", "supply_demand"]})
+]
+_Universe = Annotated[str, Field(json_schema_extra={"enum": ["combined", "local"]})]
 
 _service: ScreeningService | None = None
 
@@ -64,17 +67,39 @@ def _require_service() -> ScreeningService:
     return _service
 
 
+async def _why_empty(service: ScreeningService, screens: list[ScreenName]) -> str:
+    """Say which of `screens` never ran and which ran without a match.
+
+    Empty text when each one has stored results, so only a filter left none.
+    """
+    parts: list[str] = []
+    never_ran = False
+    for screen in screens:
+        last_run = await service.get_last_run(screen)
+        if last_run is None:
+            never_ran = True
+            parts.append(f"No run of the {screen} screen is recorded.")
+        elif last_run.symbols_qualified == 0:
+            parts.append(
+                f"The {screen} screen ran on {last_run.date_analyzed} and no "
+                "symbol qualified."
+            )
+    if never_ran:
+        parts.append("Call screening_run_screens to calculate results.")
+    return " ".join(parts)
+
+
 async def _results_payload(
     service: ScreeningService, results: list[ScreeningResult], screen: ScreenName
 ) -> dict[str, Any]:
-    """The result list, plus what to do when nothing is stored for `screen`."""
+    """The result list, plus a `message` when the newest run has none at all."""
     payload: dict[str, Any] = {
         "status": "success",
         "results": [result.model_dump() for result in results],
         "count": len(results),
     }
-    if not results and not await service.has_snapshot(screen):
-        payload["message"] = _NO_SNAPSHOT_MESSAGE
+    if not results and (message := await _why_empty(service, [screen])):
+        payload["message"] = message
     return payload
 
 
@@ -83,27 +108,27 @@ async def screening_get_bullish(
 ) -> dict[str, Any]:
     """List the stocks that passed the bullish trend screen, highest score first.
 
-    Reads what screening_run_screens saved earlier, without calculating or using
-    the network. Call that first if `message` says nothing is stored, or when
-    `date_analyzed`, the day of the run, is too old. If the newest run found no
-    match, any results from an earlier day come back.
+    `combined_score` runs from 50 (needed to qualify) to 120: 25 points each for a
+    close above the 50, 150, and 200-day average, 25 when those averages are in that
+    order from high to low, 10 for volume over 1.5 times its 30-day average, and 10
+    for a 14-day RSI under 80. `momentum_score` (0 to 100) is 5 points for each
+    percent the close is above the 200-day average. It is null in results from older
+    server versions.
 
-    `combined_score` runs from 50 to 120. A stock gets 25 points each for a
-    close above its 50, 150, and 200-day average, 25 when the 50-day average is
-    above the 150-day and that is above the 200-day, 10 for volume over 1.5
-    times its 30-day average, and 10 for a 14-day RSI under 80. It needs 50 to
-    qualify.
+    Each result also has the symbol, close, `indicators` (the values used), `flags`
+    (which rules passed), and `reason`.
 
-    Each result has the symbol, close, score, `indicators` (the values used),
-    `flags` (which rules passed), and `reason` in words. `momentum_score` is
-    always null here.
+    Reads what the newest screening_run_screens saved, without using the network.
+    Run that again when its day, `date_analyzed`, is too old. An empty list has a
+    `message` if the screen never ran or no stock qualified.
 
-    To filter these same results by price or volume use
-    screening_get_by_criteria. For a stricter uptrend test use
-    screening_get_supply_demand, and for weak stocks screening_get_bearish.
+    For a price, volume, or momentum filter use screening_get_by_criteria. For a
+    stricter uptrend use screening_get_supply_demand, and for weak stocks
+    screening_get_bearish.
 
     Args:
-        limit: Most results to return, 1 to 100. Default 20.
+        limit: Most results to return, 1 to 100. Default 20. Below 1 is an
+            error, and more than 100 counts as 100.
         min_score: Lowest `combined_score` to include, for example 100. Default:
             every stock that qualified.
     """
@@ -120,28 +145,25 @@ async def screening_get_bearish(
 ) -> dict[str, Any]:
     """List the stocks that passed the bearish weakness screen, weakest first.
 
-    Reads what screening_run_screens saved earlier, without calculating or using
-    the network. Call that first if `message` says nothing is stored, or when
-    `date_analyzed`, the day of the run, is too old. If the newest run found no
-    match, any results from an earlier day come back.
+    `combined_score` runs from 40 (needed to qualify) to 100, and higher means
+    weaker: 20 points each for a close below the 50-day average, a close below the
+    200-day average, and a fall on volume over 1.2 times its 30-day average; 15 for
+    a 14-day RSI under 30, or 10 for one under 40; 15 for MACD below its signal
+    line; and 10 when the daily range (ATR) is under 0.8 times its 20-day average.
 
-    `combined_score` runs from 40 to 100, and higher means weaker. A stock gets
-    20 points each for a close below its 50-day average, a close below its
-    200-day average, and a fall on volume over 1.2 times its 30-day average; 15
-    for a 14-day RSI under 30, or 10 for one from 30 to under 40; 15 for MACD
-    below its signal line; and 10 when its daily price range (ATR) shrinks to
-    under 0.8 times its 20-day average. It needs 40 to qualify.
+    Each result also has the symbol, close, `indicators` (the values used), `flags`
+    (which rules passed), and `reason`. `momentum_score` is always null here.
 
-    Each result has the symbol, close, score, `indicators` (the values used),
-    `flags` (which rules passed), and `reason` in words. `momentum_score` is
-    always null here.
+    Reads what the newest screening_run_screens saved, without using the network.
+    Run that again when its day, `date_analyzed`, is too old. An empty list has a
+    `message` if the screen never ran or no stock qualified.
 
-    For strong stocks use screening_get_bullish or screening_get_supply_demand.
-    To check one stock's weakness now, whether or not it was screened, use
-    technical_get_full_technical_analysis.
+    For a price or volume filter use screening_get_by_criteria. For strong stocks
+    use screening_get_bullish or screening_get_supply_demand.
 
     Args:
-        limit: Most results to return, 1 to 100. Default 20.
+        limit: Most results to return, 1 to 100. Default 20. Below 1 is an
+            error, and more than 100 counts as 100.
         min_score: Lowest `combined_score` to include, for example 60. Default:
             every stock that qualified.
     """
@@ -158,27 +180,25 @@ async def screening_get_supply_demand(
 ) -> dict[str, Any]:
     """List the stocks that passed the strict uptrend (supply and demand) screen.
 
-    A stock qualifies only if every rule holds: its close is above its 50, 150,
-    and 200-day averages, the 50-day average is above the 150-day and that is
-    above the 200-day, and the 200-day average has risen over the last month.
-    Despite the name, it does not look for supply or demand price zones. For
-    looser rules, where a stock can miss some and still pass, use
-    screening_get_bullish.
+    A stock qualifies only if its close is above its 50, 150, and 200-day averages,
+    those averages are in that order from high to low, and the 200-day average has
+    risen over the last month. It does not look for supply or demand price zones.
+    For looser rules use screening_get_bullish, and for a price or volume filter
+    screening_get_by_criteria.
 
-    Reads results that screening_run_screens saved earlier, without calculating
-    or using the network. Call that first if `message` says nothing is stored,
-    or when `date_analyzed`, the day of the run, is too old. If the newest run
-    found no match, any results from an earlier day come back.
+    `combined_score` is 50, plus 25 for volume over 1.2 times its 30-day average,
+    plus 25 for a close within 25% of its 252-day high. The highest comes first,
+    with ties in no set order. `momentum_score` (0 to 100) is 5 points for each
+    percent the close is above the 200-day average. Each result also has the
+    symbol, close, `indicators`, `flags`, and `reason`.
 
-    `combined_score` is 50, plus 25 for volume over 1.2 times its 30-day
-    average, plus 25 for a close within 25% of its 252-day high. Results are
-    sorted by it, and ties are in no set order. `momentum_score` (0 to 100) is
-    how far the close is above the 200-day average: 5 points per percent, so 20%
-    or more gives 100. Each result also has the close, `indicators`, `flags`,
-    and `reason`.
+    Reads what the newest screening_run_screens saved, without using the network.
+    Run that again when its day, `date_analyzed`, is too old. An empty list has a
+    `message` if the screen never ran or no stock qualified.
 
     Args:
-        limit: Most results to return, 1 to 100. Default 20.
+        limit: Most results to return, 1 to 100. Default 20. Below 1 is an
+            error, and more than 100 counts as 100.
         min_momentum_score: Lowest `momentum_score` to include, 0 to 100. For
             example, 50 means at least 10% above the 200-day average. Default:
             every stock that qualified.
@@ -194,32 +214,30 @@ async def screening_get_supply_demand(
 async def screening_get_all() -> dict[str, Any]:
     """Get every saved result of the bullish, bearish, and supply and demand screens.
 
-    Returns three lists, `bullish`, `bearish`, and `supply_demand`, each with
-    the highest score first. Each result has the symbol, close,
-    `combined_score`, `indicators`, `flags`, and `reason`. The scoring rules are
-    described in screening_get_bullish, screening_get_bearish, and
-    screening_get_supply_demand.
+    Returns three lists, `bullish`, `bearish`, and `supply_demand`, each with the
+    highest score first. Each result has the symbol, close, `combined_score`,
+    `indicators`, `flags`, and `reason`. The tool for each screen explains its
+    scoring rules.
 
     Use this to compare the screens or see which stocks are in more than one.
     There is no limit or filter, so it can return hundreds of results. For the
-    top of one list use that screen's own tool, which takes a limit.
+    top of one list use screening_get_bullish, screening_get_bearish, or
+    screening_get_supply_demand, which take a limit.
 
-    Reads results that screening_run_screens saved earlier, without calculating
-    or using the network. Each list is the newest saved result of its own
-    screen, so the three can be from different days. Check `date_analyzed` on
-    the results; the one at the top level is always null. If nothing is stored,
-    the lists are empty and `message` says to call screening_run_screens.
+    Reads saved results, without using the network. Each list is from the newest
+    screening_run_screens of its own screen, so the three can be from different
+    days. Check `date_analyzed` on the results; the one at the top level is always
+    null. When a list is empty, `message` says whether that screen never ran, or
+    ran on a given day without a match.
     """
     try:
         service = _require_service()
         all_results = await service.get_all()
         payload = all_results.model_dump()
         payload["status"] = "success"
-        # No filter applies here, so three empty lists mean nothing is stored.
-        if not (
-            all_results.bullish or all_results.bearish or all_results.supply_demand
-        ):
-            payload["message"] = _NO_SNAPSHOT_MESSAGE
+        empty = [screen for screen in _SCREENS if not payload[screen]]
+        if message := await _why_empty(service, empty):
+            payload["message"] = message
         return payload
     except Exception as exc:
         return {"status": "error", "error": str(exc)}
@@ -231,34 +249,40 @@ async def screening_get_by_criteria(
     max_price: float | None = None,
     min_combined_score: int | None = None,
     limit: int = 20,
+    screen: _Screen = "bullish",
 ) -> dict[str, Any]:
-    """Filter the saved bullish screen results by price, volume, or score.
+    """Filter the saved results of any one screen by price, volume, or score.
 
-    Searches only the stocks that passed the bullish screen, not the whole
-    market and not the other two screens. A stock must meet every filter you
-    set. With no filter, the results are the same as screening_get_bullish,
-    which also explains the score and the result fields. Highest score first.
+    Use this for a question with conditions, such as bearish stocks under $50 that
+    trade over 1 million shares. A stock must meet every filter you set. To see only
+    the top results of one screen, use screening_get_bullish, screening_get_bearish,
+    or screening_get_supply_demand, which also explain that screen's scores and
+    result fields.
 
-    Use this instead of screening_get_bullish when you need a price ceiling or a
-    volume floor. For the other screens use screening_get_bearish or
-    screening_get_supply_demand.
+    Searches only stocks that passed the chosen screen, not the whole market, and
+    lists the highest score first.
 
-    Reads results that screening_run_screens saved earlier, without calculating
-    or using the network. Prices and volumes are the newest that run had, and
-    `date_analyzed` is the day it ran. An empty list with a `message` means
-    nothing is stored, and one without it means no stock met your filters.
+    Reads what the newest screening_run_screens saved, without using the network.
+    Prices and volumes are the newest that run had, and `date_analyzed` is its day.
+    If the list is empty, `message` says whether the screen never ran or found no
+    stock at all. Without a `message`, no stock met your filters.
 
     Args:
-        min_momentum_score: Leave this out. Bullish results have no momentum
-            score, so any value returns an empty list. To filter by momentum use
-            screening_get_supply_demand. Default: no filter.
+        min_momentum_score: Lowest `momentum_score` to include, 0 to 100. For
+            example, 50 means at least 10% above the 200-day average. Results
+            with a null score never match. An error with "bearish", whose
+            results have no such score. Default: no filter.
         min_volume: Fewest shares traded on the last day of data, for example
             1000000. Default: no filter.
         max_price: Highest closing price to include, in the stock's own
             currency. Default: no filter.
-        min_combined_score: Lowest `combined_score` to include. Bullish scores
-            run from 50 to 120. Default: no filter.
-        limit: Most results to return, 1 to 100. Default 20.
+        min_combined_score: Lowest `combined_score` to include. Scores run from
+            50 to 120 for bullish, 40 to 100 for bearish, where higher means
+            weaker, and 50 to 100 for supply_demand. Default: no filter.
+        limit: Most results to return, 1 to 100. Default 20. Below 1 is an
+            error, and more than 100 counts as 100.
+        screen: Whose results to filter: "bullish" (default), "bearish", or
+            "supply_demand".
     """
     try:
         service = _require_service()
@@ -268,44 +292,44 @@ async def screening_get_by_criteria(
             max_price=max_price,
             min_combined_score=min_combined_score,
         )
-        results = await service.get_by_criteria(criteria, limit)
-        return await _results_payload(service, results, "bullish")
+        # The service rejects an unknown screen, as in screening_run_screens.
+        chosen = cast(ScreenName, screen)
+        results = await service.get_by_criteria(criteria, limit, chosen)
+        return await _results_payload(service, results, chosen)
     except Exception as exc:
         return {"status": "error", "error": str(exc)}
 
 
 async def screening_run_screens(
-    screen: str | None = None, universe: str = "combined"
+    screen: _Screen | None = None, universe: _Universe = "combined"
 ) -> dict[str, Any]:
     """Run the bullish, bearish, or supply and demand screens now and save the results.
 
-    This is the only screening tool that calculates. The screening_get_* tools
-    read what it saves, so call it before them on first use or when their
-    `date_analyzed` is old. It returns counts, not stocks: for each screen the
-    symbols screened, qualified, and failed, and the seconds taken. `universe`
-    says how many symbols came from each source. Then read the matches with
-    screening_get_bullish, screening_get_bearish, or
-    screening_get_supply_demand.
+    This is the only screening tool that calculates. The screening_get_* tools read
+    what it saves, so call it before them on first use or when their
+    `date_analyzed` is old. It returns counts, not stocks: the symbols screened,
+    qualified, and failed for each screen, and in `universe` where they came from.
 
-    It loads 400 calendar days of prices from Yahoo for up to 200 symbols, so it
-    is much slower than reading results. No API key is needed. For one stock use
+    It loads 400 calendar days of prices from Yahoo for up to 200 symbols, so it is
+    slow. No API key is needed. For one stock use
     technical_get_full_technical_analysis instead.
 
-    Each screen keeps one set of results per day. Running it again on the same
-    day saves the new set in place of that day's earlier one, even if it covers
-    fewer symbols. If no prices can be loaded, the saved results stay as they
-    are. Symbols with under 200 days of prices (221 for supply_demand) never
-    qualify. With no symbols to screen, it returns an error that says how to add
-    some.
+    Each screen keeps one set of results per day. A second run on the same day
+    replaces that day's set, even if it covers fewer symbols. If no prices can be
+    loaded, the saved results stay. Symbols with under 200 days of prices (221 for
+    supply_demand) never qualify. With no symbols to screen, it returns an error
+    that says how to add some.
 
     Args:
         screen: "bullish", "bearish", or "supply_demand". Default: all three,
             which loads the prices only once.
         universe: Which symbols to screen. "combined" (default) is the tickers
             you have loaded, then the largest US stocks from Yahoo's screener,
-            up to 200 in total. If that screener fails, only your tickers are
-            used and `universe.note` says so. "local" is only tickers you have
-            loaded, for example with market_data_get_price_history, up to 200.
+            up to 200 in total. If no large stock can be added, for example
+            because that screener fails, only your tickers are used and
+            `universe.note` says why. "local" is only tickers you have loaded,
+            for example with market_data_get_price_history. If you have loaded
+            more than 200, the note says how many were left out.
     """
     try:
         service = _require_service()
@@ -342,7 +366,7 @@ _READ_ONLY_TOOLS = (
     (screening_get_bearish, "Get bearish screen results"),
     (screening_get_supply_demand, "Get supply and demand screen results"),
     (screening_get_all, "Get results of all screens"),
-    (screening_get_by_criteria, "Filter bullish screen results"),
+    (screening_get_by_criteria, "Filter screen results"),
 )
 
 

@@ -437,6 +437,15 @@ async def market_checks(c: Checks, client: Any, state: Path) -> None:
     )
     await c.call(
         client,
+        "history-unknown-ticker",
+        "market_data_get_price_history",
+        {"ticker": "EMPTY", "start_date": "2026-09-01", "end_date": "2026-09-30"},
+        status="error",
+        expected="No bars for a month of sessions is an error",
+        check=lambda p: "No price history for EMPTY" in p["error"],
+    )
+    await c.call(
+        client,
         "history-tokyo",
         "market_data_get_price_history",
         {"ticker": "7203.T", "start_date": "2026-09-01", "end_date": "2026-09-30"},
@@ -522,6 +531,14 @@ async def market_checks(c: Checks, client: Any, state: Path) -> None:
     )
     await c.call(
         client,
+        "fundamentals-unknown-ticker",
+        "market_data_get_stock_fundamentals",
+        {"ticker": "EMPTY"},
+        status="error",
+        check=lambda p: "No fundamentals for EMPTY" in p["error"],
+    )
+    await c.call(
+        client,
         "market-overview",
         "market_data_get_market_overview",
         expected="Six indices, eleven sectors, movers, VIX-derived elevated fear",
@@ -602,10 +619,10 @@ async def screening_technical_checks(c: Checks, client: Any) -> None:
         client,
         "screens-populated",
         "screening_run_screens",
-        expected="All three screens run over populated universe",
+        expected="All three screens run over the five symbols that have bars",
         check=lambda p: (
             p["count"] == 3
-            and all(r["symbols_screened"] >= 6 for r in p["results"].values())
+            and all(r["symbols_screened"] == 5 for r in p["results"].values())
         ),
     )
     for screen in ("bullish", "bearish", "supply_demand"):
@@ -657,6 +674,34 @@ async def screening_technical_checks(c: Checks, client: Any) -> None:
         {"max_price": 0.001},
         expected="Impossible price excludes all rows",
         check=lambda p: p["count"] == 0,
+    )
+    for screen in ("bearish", "supply_demand"):
+        await c.call(
+            client,
+            f"screen-criteria-{screen}",
+            "screening_get_by_criteria",
+            {"screen": screen, "min_combined_score": 50, "min_volume": 1},
+            expected="Only that screen's results, with the filters applied",
+            check=lambda p, screen=screen: all(
+                r["screen"] == screen
+                and r["combined_score"] >= 50
+                and r["indicators"]["volume"] >= 1
+                for r in p["results"]
+            ),
+        )
+    await c.call(
+        client,
+        "screen-criteria-bearish-momentum",
+        "screening_get_by_criteria",
+        {"screen": "bearish", "min_momentum_score": 1},
+        status="error",
+    )
+    await c.call(
+        client,
+        "screen-criteria-invalid",
+        "screening_get_by_criteria",
+        {"screen": "unknown"},
+        status="error",
     )
     await c.call(
         client,

@@ -30,6 +30,26 @@ _YAHOO_SCREEN_MAX_SIZE = 250
 _LARGE_CAP_MIN_MARKET_CAP = 10_000_000_000
 _LARGE_CAP_MIN_AVG_VOLUME = 1_000_000
 
+# The window for a one-day change. In a request for several symbols, Yahoo adds
+# a NaN row to a symbol for each date on which only another symbol has a bar, so
+# two days can hold fewer than two closes.
+DAY_CHANGE_PERIOD = "5d"
+
+
+def finite_or_zero(value: Any) -> float:
+    """``value`` as a float, or 0.0 when it is missing, NaN or infinite."""
+    number = float(value or 0)
+    return number if math.isfinite(number) else 0.0
+
+
+def last_two_bars(frame: pd.DataFrame | None) -> pd.DataFrame | None:
+    """The last two rows that have a close, or None when there are fewer."""
+    if frame is None or "Close" not in frame.columns:
+        return None
+    bars = frame[frame["Close"].map(math.isfinite).astype(bool)].tail(2)
+    return bars if len(bars) == 2 else None
+
+
 HistoryFn = Callable[..., pd.DataFrame]
 InfoFn = Callable[[str], dict[str, Any]]
 DownloadFn = Callable[..., dict[str, pd.DataFrame]]
@@ -56,7 +76,9 @@ def _default_download_fn(
 ) -> dict[str, pd.DataFrame]:
     import yfinance as yf
 
-    raw = yf.download(symbols, period=period, group_by="ticker", threads=True)
+    raw = yf.download(
+        symbols, period=period, group_by="ticker", threads=True, progress=False
+    )
     if len(symbols) == 1:
         return {symbols[0]: raw}
     return {
@@ -157,7 +179,12 @@ class YFinanceFetcher:
 
     async def call(self, fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
         """Run the sync `fn` in a thread, with retries, behind the shared breaker."""
-        breaker = get_breaker(self._breaker_name, self._http_settings)
+        return await self._call_behind(self._breaker_name, fn, *args, **kwargs)
+
+    async def _call_behind(
+        self, breaker_name: str, fn: Callable[..., Any], *args: Any, **kwargs: Any
+    ) -> Any:
+        breaker = get_breaker(breaker_name, self._http_settings)
 
         async def _attempt() -> Any:
             last_exc: Exception | None = None
@@ -189,7 +216,11 @@ class YFinanceFetcher:
         return {symbol: _strip_tz(frame) for symbol, frame in frames.items()}
 
     async def large_caps(self, limit: int) -> list[str]:
-        return await self.call(self._large_caps_fn, limit)
+        # Its own breaker: a run without large caps still screens the user's own
+        # symbols, so screener failures must not block the history fetches.
+        return await self._call_behind(
+            f"{self._breaker_name}-screener", self._large_caps_fn, limit
+        )
 
     async def info(self, symbol: str, info_fn: InfoFn | None = None) -> dict[str, Any]:
         read = info_fn or self._info_fn
@@ -388,13 +419,13 @@ def _build_yfinance_tier(download_fn: DownloadFn) -> MoverTierFn:
     """
 
     def _call(kind: str, limit: int) -> list[dict[str, Any]]:
-        frames = download_fn(list(_YFINANCE_TIER_SYMBOLS), period="2d")
+        frames = download_fn(list(_YFINANCE_TIER_SYMBOLS), period=DAY_CHANGE_PERIOD)
         rows: list[dict[str, Any]] = []
         for symbol, frame in frames.items():
-            if frame is None or frame.empty or len(frame) < 2:
+            bars = last_two_bars(frame)
+            if bars is None:
                 continue
-            prev_close = float(frame["Close"].iloc[0])
-            current = float(frame["Close"].iloc[-1])
+            prev_close, current = map(float, bars["Close"])
             change = current - prev_close
             change_percent = (change / prev_close * 100) if prev_close else 0.0
             rows.append(
@@ -403,7 +434,7 @@ def _build_yfinance_tier(download_fn: DownloadFn) -> MoverTierFn:
                     "price": current,
                     "change": change,
                     "change_percent": change_percent,
-                    "volume": int(frame["Volume"].iloc[-1]),
+                    "volume": int(finite_or_zero(bars["Volume"].iloc[-1])),
                 }
             )
 

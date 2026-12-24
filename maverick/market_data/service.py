@@ -1,6 +1,7 @@
 """Market data business logic. Fourth layer: imports data, fetchers, config, and types."""
 
 import asyncio
+import glob
 import math
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
@@ -24,7 +25,14 @@ from maverick.market_data.data import (
     read_price_range,
     reserve_history_generation,
 )
-from maverick.market_data.fetchers import MoverFetcher, YFinanceFetcher, info_price
+from maverick.market_data.fetchers import (
+    DAY_CHANGE_PERIOD,
+    MoverFetcher,
+    YFinanceFetcher,
+    finite_or_zero,
+    info_price,
+    last_two_bars,
+)
 from maverick.market_data.fetchers_company import CompanyFetcher
 from maverick.market_data.service_company import dividends_from_info
 from maverick.market_data.service_options import OptionsMixin
@@ -117,21 +125,21 @@ def _fundamentals_from_info(symbol: str, info: dict[str, Any]) -> Fundamentals:
 def _mover_from_dict(item: dict[str, Any]) -> Mover:
     return Mover(
         symbol=item["symbol"],
-        price=float(item.get("price") or 0.0),
-        change=float(item.get("change") or 0.0),
-        change_percent=float(item.get("change_percent") or 0.0),
-        volume=int(item.get("volume") or 0),
+        price=finite_or_zero(item.get("price")),
+        change=finite_or_zero(item.get("change")),
+        change_percent=finite_or_zero(item.get("change_percent")),
+        volume=int(finite_or_zero(item.get("volume"))),
     )
 
 
 def _index_quote_from_frame(
     symbol: str, name: str, frame: pd.DataFrame | None
 ) -> IndexQuote | None:
-    """Build an `IndexQuote` from a >=2-row `Close` history, or `None` if unavailable."""
-    if frame is None or frame.empty or len(frame) < 2 or "Close" not in frame.columns:
+    """Build an `IndexQuote` from the last two closes, or `None` without two."""
+    bars = last_two_bars(frame)
+    if bars is None:
         return None
-    prev_close = float(frame["Close"].iloc[0])
-    current = float(frame["Close"].iloc[-1])
+    prev_close, current = map(float, bars["Close"])
     change = current - prev_close
     change_percent = (change / prev_close * 100) if prev_close else 0.0
     return IndexQuote(
@@ -267,6 +275,33 @@ class MarketDataService(OptionsMixin):
                 session, symbol, refresh.generation, frame, refreshed_at
             )
 
+    async def _history_range(
+        self, symbol: str, start: date | None, end: date | None, now: datetime
+    ) -> tuple[Any, date, date, date]:
+        """`symbol`'s calendar, today at its exchange, and the range to read."""
+        calendar = (
+            self._calendar
+            if self._calendar is not None
+            else await asyncio.to_thread(default_calendar, symbol)
+        )
+        today = now.astimezone(getattr(calendar, "tz", _MARKET_TIMEZONE)).date()
+        end = end or today
+        start = start or end - timedelta(days=_DEFAULT_HISTORY_LOOKBACK_DAYS)
+        return calendar, today, start, end
+
+    async def has_completed_session(
+        self, symbol: str, start: date | None, end: date | None
+    ) -> bool:
+        """Whether the range that `get_price_history` reads for these arguments
+        has a trading day before today, so that a listed symbol has bars in it."""
+        calendar, today, start, end = await self._history_range(
+            symbol.upper(), start, end, self._clock().astimezone(UTC)
+        )
+        end = min(end, today - timedelta(days=1))
+        return start <= end and bool(
+            await asyncio.to_thread(self._trading_days, start, end, calendar)
+        )
+
     async def get_price_history(
         self,
         symbol: str,
@@ -288,15 +323,8 @@ class MarketDataService(OptionsMixin):
         """
         symbol = symbol.upper()
         now = self._clock().astimezone(UTC)
-        calendar = (
-            self._calendar
-            if self._calendar is not None
-            else await asyncio.to_thread(default_calendar, symbol)
-        )
-        today = now.astimezone(getattr(calendar, "tz", _MARKET_TIMEZONE)).date()
-        resolved_end = end or today
-        resolved_start = start or (
-            resolved_end - timedelta(days=_DEFAULT_HISTORY_LOOKBACK_DAYS)
+        calendar, today, resolved_start, resolved_end = await self._history_range(
+            symbol, start, end, now
         )
         requested = (
             await asyncio.to_thread(
@@ -365,7 +393,7 @@ class MarketDataService(OptionsMixin):
 
     async def get_indices_summary(self) -> dict[str, IndexQuote]:
         symbols = list(self._settings.indices.keys())
-        frames = await self._yf.batch_history(symbols, period="2d")
+        frames = await self._yf.batch_history(symbols, period=DAY_CHANGE_PERIOD)
         result: dict[str, IndexQuote] = {}
         for symbol, name in self._settings.indices.items():
             quote = _index_quote_from_frame(symbol, name, frames.get(symbol))
@@ -376,7 +404,7 @@ class MarketDataService(OptionsMixin):
     async def get_sector_performance(self) -> dict[str, float]:
         """Sector performance keyed by sector *name* (settings.sector_etfs is symbol-keyed)."""
         symbols = list(self._settings.sector_etfs.keys())
-        frames = await self._yf.batch_history(symbols, period="2d")
+        frames = await self._yf.batch_history(symbols, period=DAY_CHANGE_PERIOD)
         result: dict[str, float] = {}
         for symbol, name in self._settings.sector_etfs.items():
             quote = _index_quote_from_frame(symbol, name, frames.get(symbol))
@@ -441,8 +469,10 @@ class MarketDataService(OptionsMixin):
         overview cache when `symbol` is `None`. Returns the number of cache
         entries removed."""
         if symbol is not None:
-            pattern = generate_cache_key("md_quote", symbol=symbol.upper()) + "*"
-            return await self._cache.delete_pattern(pattern)
+            # `delete` would hide a store that failed, which could then bring the
+            # old quote back.
+            key = generate_cache_key("md_quote", symbol=symbol.upper())
+            return await self._cache.delete_pattern(glob.escape(key))
 
         quote_pattern = generate_cache_key("md_quote", symbol="*")
         quote_count = await self._cache.delete_pattern(quote_pattern)

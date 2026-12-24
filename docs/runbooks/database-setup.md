@@ -119,7 +119,8 @@ volume above 1 million shares, largest first. Yahoo returns at most 250 stocks
 for one request, so a higher `SCR_UNIVERSE_MAX` adds at most 250 large caps.
 
 "Loaded" means you fetched the symbol's price history, directly or through a
-tool that needs it, such as a technical analysis. A screen also fetches history
+tool that needs it, such as a technical analysis, and price bars were stored. A
+ticker that Yahoo has no bars for is not loaded. A screen also fetches history
 for the large caps it adds, and marks those rows in `md_stocks` with
 `auto_loaded`. A marked symbol is not one of your own, so `local` never
 includes it and it never takes a place from a symbol you loaded. The mark is
@@ -131,9 +132,12 @@ A class share spelled two ways is screened once. Yahoo's screener says
 
 The result of `screening_run_screens` has a `universe` entry. It gives the
 universe you asked for, the one that was used, and how many symbols came from
-each source. If Yahoo's screener fails, a `combined` run screens your own
-symbols only, and `universe.note` says so. If you have no symbols either, the
-tool returns an error.
+each source. A `combined` run that adds no large caps screens your own symbols
+only, and `universe.note` says why: Yahoo's screener failed or returned
+nothing, you had loaded all of its stocks already, or your own symbols fill the
+limit. If you have loaded more symbols than `SCR_UNIVERSE_MAX`, either kind of
+run screens the first ones by name, and the note says how many were left out. If
+you have no symbols either, the tool returns an error.
 
 The first `combined` run on a new database fetches about 200 price histories.
 It took 14 seconds in a test on 2026-12-24. A later run on a day with no
@@ -158,7 +162,8 @@ make dev
   configured path and preserve a backup before changing an existing database.
   Do not delete a database to troubleshoot missing holdings.
 - Empty screening results: the `screening_get_*` tools read stored results.
-  Call `screening_run_screens` first. See
+  `message` in the reply says whether the screen never ran or ran on a given
+  day without a match. If it never ran, call `screening_run_screens` first. See
   [The Screening Universe](#the-screening-universe).
 - Redis unavailable: leave Redis variables unset; the app falls back to
   in-memory/SQLite caching.
