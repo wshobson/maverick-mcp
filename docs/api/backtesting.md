@@ -214,7 +214,7 @@ faithfully-preserved legacy limitation (`generate_param_grid` raises
 - `strategy` (str, default: "sma_cross"): `sma_cross`, `rsi`, `macd`, `bollinger`, or `momentum`
 - `start_date`, `end_date` (str, optional)
 - `optimization_metric` (str, default: "sharpe_ratio")
-- `optimization_level` (str, default: "medium"): `coarse`, `medium`, or `fine`
+- `optimization_level` (str, default: "medium"): `coarse`, `medium`, or `fine`; any other value is an error
 - `top_n` (int, default: 10)
 
 **Returns** (`OptimizationResult`):
@@ -223,24 +223,30 @@ faithfully-preserved legacy limitation (`generate_param_grid` raises
   "symbol": "AAPL",
   "strategy": "sma_cross",
   "optimization_metric": "sharpe_ratio",
-  "best_parameters": {"fast_period": 8, "slow_period": 21},
+  "best_parameters": {"fast_period": 10, "slow_period": 30},
   "best_metric_value": 1.85,
   "best_metric_status": null,
   "top_results": [
     {
-      "parameters": {"fast_period": 8, "slow_period": 21},
+      "parameters": {"fast_period": 10, "slow_period": 30},
       "total_return": 0.28,
       "max_drawdown": -0.06,
       "total_trades": 18,
       "sharpe_ratio": 1.85
     }
   ],
-  "total_combinations_tested": 64,
-  "valid_combinations": 61,
+  "total_combinations_tested": 15,
+  "valid_combinations": 15,
   "memory_stats": null,
   "status": "success"
 }
 ```
+
+Every combination pays the same fee and slippage as `backtesting_run_backtest`,
+so a row here equals a backtest with the same parameters and dates.
+Combinations whose fast period is not below the slow period are not tested. A
+combination that never traded ranks after every one that did, for every metric.
+The same rules apply to the tuning step of `backtesting_walk_forward_analysis`.
 
 ### backtesting_walk_forward_analysis
 
@@ -872,8 +878,8 @@ at the last observed bar. Full, simplified, and comparison results include
 The last status is the API name for breakeven-only evidence; it does not restrict
 the trade set to closed trades. Undefined ratios are never serialized as infinity
 or substituted with zero. Profit-factor optimization ranks `no_losses` first,
-then finite ratios from highest to lowest, then no-trade and breakeven-only
-results tied last. A no-loss winner has `best_metric_value: null` and
+then finite ratios from highest to lowest, then breakeven-only results, then
+no-trade results. A no-loss winner has `best_metric_value: null` and
 `best_metric_status: no_losses`; other optimization metrics have a null status.
 If every candidate fails, the best value is also null and the result reports
 zero valid combinations. Walk-forward analysis returns an error for such a

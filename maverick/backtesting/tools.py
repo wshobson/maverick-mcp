@@ -173,12 +173,13 @@ async def backtesting_optimize_strategy(
     `best_metric_value`, and `top_results`, where each row has the parameters, the
     chosen metric, total return, max drawdown, and number of trades. Returns and
     drawdowns are fractions, and drawdowns are zero or negative. Combinations that
-    never trade score 0 and can rank high, so check `total_trades`.
+    never traded rank after all that did, so a best row with `total_trades` 0 means
+    that nothing traded.
 
     The best values fit the period tested and may fail on other dates. Check them
     with backtesting_walk_forward_analysis, and get the trades and equity curve
-    from backtesting_run_backtest. That tool usually gives a lower return for the
-    same values, because this one charges the 0.1 percent fee but no slippage.
+    from backtesting_run_backtest. Both tools charge the same costs, by default a
+    0.1 percent fee and 0.1 percent slippage on each buy and sell.
 
     You cannot supply your own grid. Finer grids and longer date ranges take longer.
     Prices come from Yahoo Finance and are saved in the local price cache.
@@ -196,8 +197,8 @@ async def backtesting_optimize_strategy(
             "win_rate", or "profit_factor". Any other name is an error. Default
             "sharpe_ratio".
         optimization_level: Grid size: "coarse" (4 to 12 combinations), "medium"
-            (16 to 48), or "fine" (99 to 385). Default "medium", which is also used
-            for any other value.
+            (15 to 48), or "fine" (99 to 385). Any other name is an error. Default
+            "medium".
         top_n: Most rows to return in `top_results`. Default 10.
     """
     try:

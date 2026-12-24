@@ -389,11 +389,11 @@ def optimize_parameters(
     (`min(50, max(10, total_combos // 10))`) with the literals now sourced
     from `settings`.
 
-    Legacy quirk preserved as-is: unlike `run_backtest`, the per-combination
-    portfolio simulation here never applies slippage (the legacy grid loop
-    omits the `slippage=` kwarg entirely) -- only `fees` (now
-    `settings.fees` instead of a hardcoded `0.001`) is applied, trading
-    fidelity for grid-search speed.
+    Fees and slippage are the ones `run_backtest` charges, so a row here
+    equals a backtest with the same parameters. (The legacy grid loop left
+    slippage out.) Combinations whose `fast_period` is not below their
+    `slow_period` are dropped, and combinations that never traded rank after
+    every one that did.
     """
     settings = settings or get_backtesting_settings()
     close = _validate_frame(frame)
@@ -404,6 +404,12 @@ def optimize_parameters(
     param_combos = [
         dict(zip(param_keys, vals, strict=False))
         for vals in itertools.product(*param_grid.values())
+    ]
+    param_combos = [
+        params
+        for params in param_combos
+        if not {"fast_period", "slow_period"} <= params.keys()
+        or params["fast_period"] < params["slow_period"]
     ]
     total_combos = len(param_combos)
     if total_combos == 0:
@@ -430,6 +436,7 @@ def optimize_parameters(
                     exits=exits.astype(bool),
                     init_cash=settings.initial_capital,
                     fees=settings.fees,
+                    slippage=settings.slippage,
                     freq="D",
                     cash_sharing=False,
                     call_seq="auto",
@@ -455,14 +462,16 @@ def optimize_parameters(
             )
         gc.collect()
 
-    def ranking_key(row: dict[str, Any]) -> tuple[int, float]:
+    def ranking_key(row: dict[str, Any]) -> tuple[bool, int, float]:
+        traded = row["total_trades"] > 0
         if optimization_metric == "profit_factor":
             status = row["profit_factor_status"]
             return (
+                traded,
                 2 if status == "no_losses" else 1 if status == "finite" else 0,
                 row[optimization_metric] or 0.0,
             )
-        return 1, row[optimization_metric]
+        return traded, 1, row[optimization_metric]
 
     results.sort(key=ranking_key, reverse=True)
     top_rows = results[:top_n]

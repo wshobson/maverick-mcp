@@ -188,44 +188,83 @@ def test_optimize_parameters_pins_best_result(ohlcv_frame):
     assert result.total_combinations_tested == 6
     assert result.valid_combinations == 6
     assert result.best_parameters == {"fast_period": 15, "slow_period": 20}
-    assert result.best_metric_value == pytest.approx(
-        -0.6870859573334221 * np.sqrt(252 / 365), rel=1e-6
-    )
+    assert result.best_metric_value == pytest.approx(-0.6723566663671698, rel=1e-6)
     assert len(result.top_results) == 3
 
     best_row = result.top_results[0]
     assert best_row.parameters == {"fast_period": 15, "slow_period": 20}
-    assert best_row.total_return == pytest.approx(-0.14557239794854704, rel=1e-6)
-    assert best_row.max_drawdown == pytest.approx(-0.2707973404531474, rel=1e-6)
+    assert best_row.total_return == pytest.approx(-0.16583454876777579, rel=1e-6)
+    assert best_row.max_drawdown == pytest.approx(-0.28666462415604754, rel=1e-6)
     assert best_row.total_trades == 12
     # Dynamic key named after `optimization_metric`, preserved via
     # `OptimizationResultRow`'s `extra="allow"`.
     assert best_row.model_dump()["sharpe_ratio"] == pytest.approx(
-        -0.6870859573334221 * np.sqrt(252 / 365), rel=1e-6
+        -0.6723566663671698, rel=1e-6
     )
 
 
-def test_optimize_parameters_no_slippage_differs_from_run_backtest(ohlcv_frame):
-    """Legacy quirk, faithfully preserved: `optimize_parameters` never
-    applies slippage, so its per-combo total_return differs from
-    `run_backtest`'s for the identical parameters/frame."""
-    entries, exits = _sma_cross_signals(
-        ohlcv_frame, {"fast_period": 10, "slow_period": 20}
-    )
-    backtest = run_backtest(ohlcv_frame, entries, exits, settings=BacktestingSettings())
+def test_optimize_parameters_charges_the_same_costs_as_run_backtest(ohlcv_frame):
+    """A row of the grid search equals `run_backtest` for the same parameters."""
+    params = {"fast_period": 10, "slow_period": 20}
+    settings = BacktestingSettings(fees=0.002, slippage=0.003)
+    entries, exits = _sma_cross_signals(ohlcv_frame, params)
+    metrics = run_backtest(ohlcv_frame, entries, exits, settings=settings).metrics
 
     result = optimize_parameters(
         ohlcv_frame,
         _sma_cross_signals,
-        {"fast_period": [10], "slow_period": [20]},
-        optimization_metric="total_return",
+        {key: [value] for key, value in params.items()},
+        optimization_metric="sharpe_ratio",
+        settings=settings,
+    )
+
+    row = result.top_results[0]
+    assert metrics.total_trades > 0
+    assert row.total_trades == metrics.total_trades
+    assert row.total_return == pytest.approx(metrics.total_return)
+    assert row.max_drawdown == pytest.approx(metrics.max_drawdown)
+    assert result.best_metric_value == pytest.approx(metrics.sharpe_ratio)
+
+
+def test_optimize_parameters_drops_fast_periods_not_below_slow(ohlcv_frame):
+    result = optimize_parameters(
+        ohlcv_frame,
+        _sma_cross_signals,
+        {"fast_period": [10, 20, 30], "slow_period": [20, 30]},
+        top_n=10,
         settings=BacktestingSettings(),
     )
 
-    optimize_return = result.top_results[0].total_return
-    assert optimize_return != pytest.approx(backtest.metrics.total_return)
-    assert optimize_return == pytest.approx(-0.18098597781057052, rel=1e-6)
-    assert result.top_results[0].total_trades == backtest.metrics.total_trades
+    tested = {
+        (row.parameters["fast_period"], row.parameters["slow_period"])
+        for row in result.top_results
+    }
+    assert tested == {(10, 20), (10, 30), (20, 30)}
+    assert result.total_combinations_tested == 3
+
+
+@pytest.mark.parametrize("metric", ["sharpe_ratio", "max_drawdown", "profit_factor"])
+def test_optimize_parameters_ranks_zero_trade_rows_last(metric):
+    """A losing combination that traded beats one that never traded."""
+    index = pd.bdate_range("2024-01-02", periods=6)
+    frame = pd.DataFrame({"close": [100, 95, 90, 92, 88, 85]}, index=index)
+
+    def signals(_frame, params):
+        entries = pd.Series(False, index=index)
+        exits = pd.Series(False, index=index)
+        entries.iloc[0] = exits.iloc[2] = params["candidate"] == "loses"
+        return entries, exits
+
+    result = optimize_parameters(
+        frame,
+        signals,
+        {"candidate": ["idle", "loses"]},
+        optimization_metric=metric,
+        settings=BacktestingSettings(),
+    )
+
+    assert result.best_parameters == {"candidate": "loses"}
+    assert [row.total_trades for row in result.top_results] == [1, 0]
 
 
 def test_optimize_parameters_chunking_matches_unchunked(ohlcv_frame):

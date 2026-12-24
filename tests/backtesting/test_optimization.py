@@ -102,3 +102,9 @@ def test_unsupported_but_valid_template_strategy_raises():
 def test_unknown_strategy_raises():
     with pytest.raises(ValueError, match="Unknown strategy type"):
         generate_param_grid("not_a_strategy", "medium")
+
+
+@pytest.mark.parametrize("level", ["ultra", "Medium", ""])
+def test_unknown_optimization_level_raises(level):
+    with pytest.raises(ValueError, match="Use one of: coarse, medium, fine"):
+        generate_param_grid("sma_cross", level)

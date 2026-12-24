@@ -141,7 +141,7 @@ async def test_optimize_strategy_returns_typed_result(ohlcv):
 
     assert isinstance(result, OptimizationResult)
     assert result.symbol == "AAPL"
-    assert result.total_combinations_tested == 9  # 3 fast x 3 slow, coarse grid
+    assert result.total_combinations_tested == 8  # 3 fast x 3 slow, less 20/20
     assert len(result.top_results) <= 3
 
 
