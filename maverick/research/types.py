@@ -180,7 +180,8 @@ class ResearchMetadata(BaseModel):
 
     persona: str
     scope: str
-    timeframe: str
+    timeframe: str | None
+    """The publication window the search applied; `None` when it covered all dates."""
     max_sources_requested: int
     max_sources_optimized: int
     sources_actually_used: int

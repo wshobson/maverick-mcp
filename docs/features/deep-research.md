@@ -170,6 +170,9 @@ including one set through `RESEARCH_DEFAULT_TIMEFRAME`, returns an error.
 - **You.com** maps the window to its own `freshness` values, with the same
   fallback and the same gap for `3m`.
 
+`timeframe` in the result's metadata names the window the search applied. It is
+`null` when the search covered all dates.
+
 ### BYOK LLM
 
 `maverick.platform.llm` (added in this phase, shared by `research_*` and
@@ -238,9 +241,9 @@ Run comprehensive web-search-backed research on a financial topic.
   or `exhaustive` (default: `standard`)
 - `max_sources` (int, optional, default: 10) -- **advisory/echo-only**, see
   note below
-- `timeframe` (str, optional): `1d`, `1w`, `1m`, `3m`. When omitted, Exa applies
-  no date filter and SearXNG uses `RESEARCH_DEFAULT_TIMEFRAME`; see
-  [Search window](#search-window)
+- `timeframe` (str, optional): `1d`, `1w`, `1m`, `3m`, `1y`. When omitted, Exa
+  applies no date filter, and SearXNG and You.com use
+  `RESEARCH_DEFAULT_TIMEFRAME`; see [Search window](#search-window)
 
 ### `research_analyze_company`
 
@@ -251,10 +254,9 @@ Run comprehensive research on a specific company.
 - `include_competitive_analysis` (bool, default: `false`)
 - `persona` (str, optional)
 
-Runs at a fixed `standard` depth, `1m` timeframe, 10-source budget --
-matching the legacy `company_comprehensive_research` override behavior. The
-`1m` is only reported in the result; [Search window](#search-window) describes
-what the search applies.
+Runs at a fixed `standard` depth with a 10-source budget -- matching the legacy
+`company_comprehensive_research` override behavior. It takes no `timeframe`;
+[Search window](#search-window) describes what the search applies.
 
 ### `research_analyze_sentiment`
 

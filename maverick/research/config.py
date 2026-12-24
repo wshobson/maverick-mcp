@@ -26,10 +26,10 @@ honor in `maverick_mcp/api/routers/research.py`:
   `timeout_mapping` (lines 144-149), whose `240.0` fallback for an unknown
   scope (line 152) equals the "standard" entry, so no separate fallback
   field is needed.
-- `company_research_depth`/`company_research_max_sources`/
-  `company_research_timeframe`: the fixed overrides
+- `company_research_depth`/`company_research_max_sources`: the fixed overrides
   `company_comprehensive_research` passes into `comprehensive_research()`
-  regardless of caller input (lines 798-804).
+  regardless of caller input (lines 798-804). Its fixed "1m" timeframe is not
+  kept: no search ever applied it.
 - `sentiment_research_depth`/`sentiment_research_max_sources`: the fixed
   overrides `analyze_market_sentiment` passes in (lines 889-894).
 - `sentiment_default_timeframe`: `analyze_market_sentiment()`'s own
@@ -143,7 +143,6 @@ class ResearchSettings(BaseModel):
     # `comprehensive_research()`, regardless of caller input.
     company_research_depth: ResearchDepth = "standard"
     company_research_max_sources: int = 10
-    company_research_timeframe: str = "1m"
 
     sentiment_research_depth: ResearchDepth = "basic"
     sentiment_research_max_sources: int = 8

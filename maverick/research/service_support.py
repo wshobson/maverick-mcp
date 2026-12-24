@@ -272,7 +272,7 @@ def build_metadata(
     depth_timeout_seconds: dict[ResearchDepth, float],
     persona: Persona,
     scope: ResearchDepth,
-    timeframe: str,
+    timeframe: str | None,
     max_sources: int,
 ) -> ResearchMetadata:
     """See `service.py`'s module docstring, "Envelope mapping" section for why

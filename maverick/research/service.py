@@ -238,6 +238,19 @@ class ResearchService:
     def _timeout_seconds(self, scope: ResearchDepth) -> float:
         return timeout_seconds_for(self._settings.depth_timeout_seconds, scope)
 
+    def _search_window(self, timeframe: str | None) -> str | None:
+        """The publication window that `_build_default_agent`'s provider applies for
+        `timeframe`, or `None` when it searches all dates: Exa without a timeframe, or a
+        window the provider has no filter for."""
+        backend = self._settings.search_backend
+        if backend == "exa":
+            return timeframe
+        window = timeframe or self._settings.default_timeframe
+        applied = (
+            time_range_for(window) if backend == "searxng" else freshness_for(window)
+        )
+        return window if applied is not None else None
+
     # -- Public API -----------------------------------------------------------
 
     async def run_comprehensive(
@@ -294,7 +307,7 @@ class ResearchService:
             depth_timeout_seconds=self._settings.depth_timeout_seconds,
             persona=resolved_persona,
             scope=scope,
-            timeframe=tf,
+            timeframe=self._search_window(timeframe),
             max_sources=sources,
         )
         result = ComprehensiveResearchResult(
@@ -337,7 +350,6 @@ class ResearchService:
 
         resolved_persona = require_known_persona(persona)
         scope = self._settings.company_research_depth
-        tf = self._settings.company_research_timeframe
         sources = self._settings.company_research_max_sources
         timeout_seconds = self._timeout_seconds(scope)
 
@@ -374,7 +386,7 @@ class ResearchService:
             depth_timeout_seconds=self._settings.depth_timeout_seconds,
             persona=resolved_persona,
             scope=scope,
-            timeframe=tf,
+            timeframe=self._search_window(None),
             max_sources=sources,
         )
         metadata = CompanyAnalysisMetadata(
@@ -451,7 +463,7 @@ class ResearchService:
             depth_timeout_seconds=self._settings.depth_timeout_seconds,
             persona=resolved_persona,
             scope=scope,
-            timeframe=tf,
+            timeframe=self._search_window(tf),
             max_sources=sources,
         )
         metadata = SentimentAnalysisMetadata(**base_metadata.model_dump(), topic=topic)

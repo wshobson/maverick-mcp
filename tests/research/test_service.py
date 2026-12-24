@@ -393,7 +393,7 @@ async def test_analyze_company_success_pins_real_report_fields(configured_llm):
     assert result.analysis_metadata.analysis_type == "company_comprehensive"
     # Fixed overrides from settings, not caller input.
     assert result.analysis_metadata.scope == "standard"
-    assert result.analysis_metadata.timeframe == "1m"
+    assert result.analysis_metadata.timeframe is None  # Exa searches all dates
     assert result.analysis_metadata.max_sources_requested == 10
 
     method, kwargs = agent.calls[0]
@@ -733,3 +733,40 @@ async def test_request_timeframe_reaches_the_search_provider(
     exa, searxng = clients
     assert exa.timeframe == exa_timeframe
     assert searxng.time_range == searxng_range
+
+
+@pytest.mark.parametrize(
+    ("backend", "timeframe", "reported"),
+    [
+        ("exa", None, None),
+        ("exa", "3m", "3m"),
+        ("searxng", None, "1m"),
+        ("searxng", "1w", "1w"),
+        ("searxng", "3m", None),
+        ("youcom", None, "1m"),
+        ("youcom", "3m", None),
+    ],
+)
+async def test_metadata_names_the_window_the_search_really_used(
+    configured_llm, backend, timeframe, reported
+):
+    """`None` means all dates: Exa gets no window unless the caller asks for one, and
+    SearXNG and You.com have no filter for three months."""
+    service = _service(
+        FakeAgent(report=_fixture_report()),
+        search_backend=backend,
+        searxng_base_url="http://searx.local:8080",
+    )
+
+    research = await service.run_comprehensive("chips", timeframe=timeframe)
+    assert isinstance(research, ComprehensiveResearchResult)
+    assert research.research_metadata.timeframe == reported
+
+    if timeframe is None:
+        company = await service.analyze_company("AAPL")
+        assert isinstance(company, CompanyResearchResult)
+        assert company.analysis_metadata.timeframe == reported
+    else:
+        sentiment = await service.analyze_sentiment("chips", timeframe=timeframe)
+        assert isinstance(sentiment, SentimentAnalysisResult)
+        assert sentiment.analysis_metadata.timeframe == reported

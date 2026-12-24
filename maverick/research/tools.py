@@ -106,9 +106,10 @@ async def research_run_comprehensive(
         max_sources: Has no effect on the search. `research_scope` sets the number
             of sources, and this value is only repeated in the metadata.
         timeframe: How recently sources were published: "1d", "1w", "1m", "3m", or
-            "1y" ("7d" and "30d" also work). Any other value is an error. Some search
-            providers cannot apply "3m". If omitted, the metadata says "1m", but some
-            search providers then search all dates.
+            "1y" ("7d" and "30d" also work). Any other value is an error. If omitted,
+            some search providers cover all dates and others the last month, and some
+            cannot apply "3m". `timeframe` in the metadata names the window that was
+            used, or is null when all dates were searched.
     """
     try:
         service = _require_service()
@@ -208,8 +209,9 @@ async def research_analyze_sentiment(
         topic: Stock, sector, or theme in plain words, for example "semiconductor
             stocks".
         timeframe: How recently sources were published: "1d", "1w", "1m", "3m", or
-            "1y" ("7d" and "30d" also work). Any other value is an error. Some search
-            providers cannot apply "3m". Default "1w".
+            "1y" ("7d" and "30d" also work). Any other value is an error. Default "1w".
+            Some search providers cannot apply "3m"; `timeframe` in the metadata is
+            then null, because all dates were searched.
         persona: Investor viewpoint for judging and summarizing sources:
             "conservative", "moderate", "aggressive", or "day_trader". Any other
             value is an error. Default "moderate".
