@@ -23,7 +23,17 @@ def _require_service() -> PortfolioService:
 
 
 async def portfolio_watchlist_list() -> dict[str, Any]:
-    """List saved watchlist IDs, names, and descriptions in creation order."""
+    """List the saved watchlists and their IDs, oldest first.
+
+    Call this first to find the `watchlist_id` that portfolio_watchlist_add,
+    portfolio_watchlist_remove, and portfolio_watchlist_brief need. It does not show
+    the symbols on each list: use portfolio_watchlist_brief for those.
+
+    Returns `count` and `watchlists`, each with `id`, `name`, and `description`. When
+    there are none the list is empty; portfolio_watchlist_create makes one. Reads only
+    the local database. Watchlists are shared by the whole server and do not belong to
+    a `user_id` or a portfolio.
+    """
     try:
         watchlists = await _require_service().list_watchlists()
         return {
@@ -38,8 +48,22 @@ async def portfolio_watchlist_list() -> dict[str, Any]:
 async def portfolio_watchlist_create(
     name: str, description: str | None = None
 ) -> dict[str, Any]:
-    """Create a new named watchlist for tracking ticker symbols. The name
-    must be unique."""
+    """Create an empty, named watchlist for symbols the user wants to follow.
+
+    Call portfolio_watchlist_list first, since an existing list may do. A watchlist
+    holds symbols and notes only: to record shares the user owns, use
+    portfolio_add_position.
+
+    Returns the new watchlist's `id`, `name`, and `description`. Pass the `id` to
+    portfolio_watchlist_add to put symbols on it. A name already in use returns an
+    error and creates nothing. No tool can rename or delete a watchlist, so confirm
+    the name first. It is saved in the local database.
+
+    Args:
+        name: Name of the watchlist. Must be unique. Upper and lower case count as
+            different, so "Tech" and "tech" are two lists.
+        description: What the list is for. Default: none. It cannot be changed later.
+    """
     try:
         service = _require_service()
         result = await service.create_watchlist(name, description)
@@ -53,8 +77,27 @@ async def portfolio_watchlist_create(
 async def portfolio_watchlist_add(
     watchlist_id: int, symbol: str, notes: str | None = None
 ) -> dict[str, Any]:
-    """Add a ticker symbol to an existing watchlist. Repeat calls for the
-    same symbol add another entry rather than replacing it."""
+    """Add one symbol to an existing watchlist, with an optional note.
+
+    Every call adds a new entry, even if the symbol is already on the list. Check with
+    portfolio_watchlist_brief first to avoid duplicates. An entry cannot be edited: to
+    change a note, use portfolio_watchlist_remove and add the symbol again, which
+    restarts its day count.
+
+    This only follows a symbol. To record shares the user owns use
+    portfolio_add_position.
+
+    Returns the entry's `id`, `watchlist_id`, `symbol`, `added_at` (UTC), and `notes`.
+    An unknown `watchlist_id` returns an error. The symbol is not checked, so a
+    mistyped one is saved and later shows no price. Writes only to the local database.
+
+    Args:
+        watchlist_id: ID of the watchlist, from portfolio_watchlist_list or
+            portfolio_watchlist_create.
+        symbol: One stock or ETF symbol, without spaces, for example AAPL or BRK.B.
+            Saved in upper case.
+        notes: Why the symbol is worth following. Default: none.
+    """
     try:
         service = _require_service()
         result = await service.add_watchlist_item(watchlist_id, symbol, notes)
@@ -66,7 +109,22 @@ async def portfolio_watchlist_add(
 
 
 async def portfolio_watchlist_remove(watchlist_id: int, symbol: str) -> dict[str, Any]:
-    """Remove a ticker symbol from a watchlist."""
+    """Remove a symbol from one watchlist, with every duplicate entry for it.
+
+    All of the symbol's entries on that list are deleted with their notes and added
+    dates, and cannot be restored. Other watchlists and portfolio holdings are not
+    changed. To remove shares from a portfolio use portfolio_remove_position. No tool
+    deletes a whole watchlist.
+
+    Returns `watchlist_id`, `symbol`, and `removed`. `removed` is false when the
+    symbol was not on the list, which is not an error. An unknown `watchlist_id`
+    returns an error. Changes only the local database.
+
+    Args:
+        watchlist_id: ID of the watchlist, from portfolio_watchlist_list.
+        symbol: Symbol to remove, spelled as portfolio_watchlist_brief shows it. Upper
+            or lower case both work.
+    """
     try:
         service = _require_service()
         result = await service.remove_watchlist_item(watchlist_id, symbol)
@@ -78,8 +136,24 @@ async def portfolio_watchlist_remove(watchlist_id: int, symbol: str) -> dict[str
 
 
 async def portfolio_watchlist_brief(watchlist_id: int) -> dict[str, Any]:
-    """Intelligence brief for every symbol on a watchlist: notes, days on
-    watchlist, and the current price via market_data."""
+    """Show the symbols on one watchlist with their current prices and notes.
+
+    Use this to see what is on a list; portfolio_watchlist_list returns only names and
+    IDs. It gives a price, not an analysis. For the day's change and volume use
+    market_data_get_quote. To rank several symbols use portfolio_compare_tickers. For
+    shares the user owns use portfolio_get_my_portfolio.
+
+    Returns `count` and `items`, in the order they were added, each with `symbol`,
+    `current_price`, `notes`, and `days_on_watchlist` (full days since it was added).
+    A symbol added twice appears twice.
+
+    Prices come from Yahoo Finance, can be delayed, and are cached for about a minute.
+    A price that cannot be fetched is null. An empty watchlist returns no items, and
+    an unknown ID returns an error.
+
+    Args:
+        watchlist_id: ID of the watchlist, from portfolio_watchlist_list.
+    """
     try:
         service = _require_service()
         result = await service.watchlist_brief(watchlist_id)
