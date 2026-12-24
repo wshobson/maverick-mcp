@@ -17,7 +17,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-import httpx
+import httpx2
 from jsonschema import Draft202012Validator
 from mcp import types
 from mcp.shared.exceptions import MCPError
@@ -360,7 +360,7 @@ async def session_checks(checks: Checks, client: RecordedClient, state: Path) ->
     await timeout_and_cancel(checks, client, state)
 
 
-def sse_payload(response: httpx.Response) -> dict[str, Any]:
+def sse_payload(response: httpx2.Response) -> dict[str, Any]:
     """Decode a JSON response or the first Streamable HTTP data event."""
     if "text/event-stream" in response.headers.get("content-type", ""):
         for line in response.text.splitlines():
@@ -386,13 +386,13 @@ async def raw_http_checks(checks: Checks, url: str) -> None:
             "clientInfo": {"name": "maverick-e2e-raw", "version": "1"},
         },
     }
-    async with httpx.AsyncClient(
+    async with httpx2.AsyncClient(
         follow_redirects=False, trust_env=False, timeout=15
     ) as client:
 
         async def post(
             label: str, address: str, body: Any, extra: dict[str, str] | None = None
-        ) -> httpx.Response:
+        ) -> httpx2.Response:
             """Capture an HTTP request and response without following redirects."""
             started = time.monotonic()
             response = await client.post(

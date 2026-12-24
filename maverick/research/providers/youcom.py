@@ -34,7 +34,7 @@ import logging
 from datetime import UTC, datetime
 from typing import Any
 
-import httpx
+import httpx2
 
 from maverick.platform.config import HttpSettings, get_platform_settings
 from maverick.platform.http import CircuitOpenError, create_client, request_resilient
@@ -109,7 +109,7 @@ class YouComLimitError(WebSearchError, SearchLimitError):
         super().__init__(_FREE_LIMIT_MESSAGE)
 
 
-def _mcp_result(response: httpx.Response) -> dict[str, Any]:
+def _mcp_result(response: httpx2.Response) -> dict[str, Any]:
     """Return the tool result inside an MCP reply, or `{}` if there is none.
 
     A server may answer with one JSON object or with a stream of server-sent
@@ -130,7 +130,7 @@ def _mcp_result(response: httpx.Response) -> dict[str, Any]:
     return result if isinstance(result, dict) else {}
 
 
-async def _restore_rate_limit_status(response: httpx.Response) -> None:
+async def _restore_rate_limit_status(response: httpx2.Response) -> None:
     """Give a rate-limited MCP reply the HTTP 429 it stands for.
 
     The free server reports a rate limit as a tool error with HTTP 200. With the
@@ -158,7 +158,7 @@ class YouComSearchProvider(WebSearchProvider):
         settings: ResearchSettings | None = None,
         freshness: str | None = None,
         http_settings: HttpSettings | None = None,
-        transport: httpx.AsyncBaseTransport | None = None,
+        transport: httpx2.AsyncBaseTransport | None = None,
     ) -> None:
         super().__init__(api_key.strip(), settings=settings)
         self.freshness = freshness
@@ -252,7 +252,7 @@ class YouComSearchProvider(WebSearchProvider):
             raise WebSearchError(
                 f"You.com search timed out after {search_timeout:.1f} seconds"
             )
-        except httpx.HTTPStatusError as exc:
+        except httpx2.HTTPStatusError as exc:
             self._record_failure("error")
             status = exc.response.status_code
             if status == 429 and not self.keyed:
@@ -271,7 +271,7 @@ class YouComSearchProvider(WebSearchProvider):
         self._record_success()
         return results
 
-    def _normalize_response(self, response: httpx.Response) -> list[dict[str, Any]]:
+    def _normalize_response(self, response: httpx2.Response) -> list[dict[str, Any]]:
         """Convert a You.com response into the shared result shape.
 
         Error text never quotes the server, whose messages can repeat the query.

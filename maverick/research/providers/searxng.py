@@ -21,7 +21,7 @@ import asyncio
 import logging
 from typing import Any
 
-import httpx
+import httpx2
 
 from maverick.platform.config import HttpSettings, get_platform_settings
 from maverick.platform.http import CircuitOpenError, create_client, request_resilient
@@ -77,7 +77,7 @@ class SearXNGProvider(WebSearchProvider):
         settings: ResearchSettings | None = None,
         time_range: str | None = None,
         http_settings: HttpSettings | None = None,
-        transport: httpx.AsyncBaseTransport | None = None,
+        transport: httpx2.AsyncBaseTransport | None = None,
     ) -> None:
         # SearXNG has no API key; the base class stores one but never reads it.
         super().__init__("", settings=settings)
@@ -153,7 +153,7 @@ class SearXNGProvider(WebSearchProvider):
         self._record_success()
         return results
 
-    def _normalize_response(self, response: httpx.Response) -> list[dict[str, Any]]:
+    def _normalize_response(self, response: httpx2.Response) -> list[dict[str, Any]]:
         """Convert a SearXNG JSON response into the shared result shape."""
         if response.status_code == 403:
             raise WebSearchError(_JSON_DISABLED_HINT.format(status=403))

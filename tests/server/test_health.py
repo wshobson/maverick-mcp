@@ -1,6 +1,6 @@
 """Tests for the HTTP `/health` endpoint."""
 
-import httpx
+import httpx2
 from sqlalchemy.exc import OperationalError
 
 import maverick
@@ -8,9 +8,11 @@ from maverick.server import health
 from maverick.server.assembly import build_server
 
 
-async def _get_health() -> httpx.Response:
-    transport = httpx.ASGITransport(app=build_server().http_app())
-    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+async def _get_health() -> httpx2.Response:
+    transport = httpx2.ASGITransport(app=build_server().http_app())
+    async with httpx2.AsyncClient(
+        transport=transport, base_url="http://test"
+    ) as client:
         return await client.get("/health")
 
 

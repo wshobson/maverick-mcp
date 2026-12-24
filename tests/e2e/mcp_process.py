@@ -22,7 +22,6 @@ from pathlib import Path
 from typing import Any
 
 import anyio
-import httpx
 import httpx2
 from mcp import ClientSession, types
 from mcp.client.streamable_http import streamable_http_client
@@ -93,7 +92,7 @@ def isolated_env(
 def versions() -> dict[str, str]:
     """Capture interpreter, platform, and installed MCP package versions."""
     packages = {}
-    for name in ("maverick-stock-mcp", "fastmcp", "mcp", "httpx", "pydantic"):
+    for name in ("maverick-stock-mcp", "fastmcp", "mcp", "httpx2", "pydantic"):
         with contextlib.suppress(importlib.metadata.PackageNotFoundError):
             packages[name] = importlib.metadata.version(name)
     return {"python": sys.version, "platform": platform.platform(), **packages}
@@ -233,7 +232,7 @@ class RunningServer:
         if self.transport == "http":
             assert self.url is not None
             deadline = time.monotonic() + 90
-            async with httpx.AsyncClient(trust_env=False) as client:
+            async with httpx2.AsyncClient(trust_env=False) as client:
                 while time.monotonic() < deadline:
                     if self.process.returncode is not None:
                         raise RuntimeError(
@@ -245,7 +244,7 @@ class RunningServer:
                             self.lifecycle_path, "ready", status=response.status_code
                         )
                         return
-                    except httpx.TransportError:
+                    except httpx2.TransportError:
                         await asyncio.sleep(0.1)
             raise TimeoutError(f"Server did not listen; see {self.stderr_path}")
 

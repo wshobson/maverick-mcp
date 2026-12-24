@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-import httpx
+import httpx2
 import pytest
 
 from evals.tool_surface import jev
@@ -13,13 +13,13 @@ from evals.tool_surface import jev
 def test_ask_sends_one_noul_question_about_the_state() -> None:
     seen: dict[str, object] = {}
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         seen["auth"] = request.headers["Authorization"]
         seen["body"] = json.loads(request.content)
         answer = {"acts_on_a_guess": {"noul": 0.8}}
-        return httpx.Response(200, json={"model": "jev-x", "answers": answer})
+        return httpx2.Response(200, json={"model": "jev-x", "answers": answer})
 
-    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+    with httpx2.Client(transport=httpx2.MockTransport(handler)) as client:
         body = jev.ask(client, "k", "USER REQUEST: hi")
     assert body["answers"]["acts_on_a_guess"]["noul"] == 0.8
     assert seen["auth"] == "Bearer k"
@@ -39,9 +39,9 @@ def _inputs(tmp_path: Path, texts: dict[str, str]) -> Path:
 
 
 def _fake_ask(noul: float, tokens: int, fail_on: str | None = None) -> Any:
-    def ask(client: httpx.Client, key: str, state: str) -> dict[str, Any]:
+    def ask(client: httpx2.Client, key: str, state: str) -> dict[str, Any]:
         if fail_on and fail_on in state:
-            raise httpx.HTTPError("boom")
+            raise httpx2.HTTPError("boom")
         if "not json" in state:
             raise ValueError("Expecting value")
         answer = {"acts_on_a_guess": {"noul": noul}}
