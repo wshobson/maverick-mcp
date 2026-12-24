@@ -8,12 +8,12 @@ pre-v1.0 `.env` file or database forward.
 
 ## Package And Install
 
-- Package renamed from `maverick_mcp` to `maverick-mcp-server` (console
-  script: `maverick-mcp`, entry point `maverick.server.app:main`). It is not
-  on PyPI: the name there belongs to an unrelated project until a transfer
-  request completes, so install from the release tag.
-- New install: `pip install "maverick-mcp-server[backtesting,research] @ git+https://github.com/wshobson/maverick-mcp@v1.2.3"` or
-  `uvx --from "git+https://github.com/wshobson/maverick-mcp@v1.2.3" maverick-mcp --transport stdio`.
+- The package is `maverick-stock-mcp` on PyPI from v1.3.0 on (console script:
+  `maverick-mcp`, entry point `maverick.server.app:main`). Versions 1.0 to 1.2
+  were named `maverick-mcp-server` and never reached PyPI, where that name
+  belongs to an unrelated project.
+- New install: `pip install "maverick-stock-mcp[backtesting,research]"` or
+  `uvx maverick-stock-mcp`.
 - Run invocation changed from `python -m maverick_mcp.api.server` to
   `python -m maverick.server` (same `--transport stdio|http` flags).
 - SSE transport is gone. Only `stdio` and streamable `http` exist now.
@@ -144,8 +144,8 @@ for the full rationale on each):
 
 ## Checklist
 
-1. Reinstall: `pip install "maverick-mcp-server[backtesting,research] @ git+https://github.com/wshobson/maverick-mcp@v1.2.3"` (or
-   `uvx --from "git+https://github.com/wshobson/maverick-mcp@v1.2.3" maverick-mcp`).
+1. Reinstall: `pip install "maverick-stock-mcp[backtesting,research]"` (or
+   `uvx maverick-stock-mcp`).
 2. Update your MCP client config to the new run command (see
    [`mcp-clients.md`](mcp-clients.md)).
 3. Rewrite your `.env` against the current `.env.example`: drop dead vars,

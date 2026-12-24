@@ -2,7 +2,7 @@
 
 `.github/workflows/publish.yml` automates steps 1-3: a `v*` tag push, or a
 manual `workflow_dispatch` run with `confirm=publish`, runs `build`, then
-`publish-ghcr` -> `publish-mcp-registry` and, in parallel, `publish-pypi`.
+`publish-pypi` and `publish-ghcr` in parallel, then `publish-mcp-registry`.
 Steps 4 and 5 are by hand. Every step is **owner-run**: none of this runs as
 part of an agent's standing goal; the Phase 9 exec plan
 (`docs/exec-plans/active/2026-07-20-phase-9-distribution.md`) marks each of
@@ -21,109 +21,77 @@ succeeded, `publish-pypi` failed with `invalid-publisher` (see Step 1), and
 v1.2.1 (both 2026-10-17) went the same way. From v1.2.2 the registry entry
 lists the GHCR image instead of the PyPI package, so it no longer waits for
 the PyPI name. v1.2.2 (2026-12-21) was the first version in the registry.
+From v1.3.0 the package is named `maverick-stock-mcp`, publishes to PyPI, and
+the registry entry lists both the PyPI package and the image.
 
 ## Sequence overview
 
 1. PyPI publish (the wheel/sdist people actually install).
-2. Official MCP Registry publish via `mcp-publisher` (depends on step 3: the
-   registry checks a label on the published image).
+2. Official MCP Registry publish via `mcp-publisher` (depends on steps 1 and 3:
+   the registry checks the published package and a label on the image).
 3. GHCR image push (independent of step 1; can happen any time).
 4. Third-party registry submissions (Smithery, Glama, PulseMCP, mcp.so).
 5. Attach the `.mcpb` bundle to the latest GitHub release.
 
-Steps 1 and 3 are independent of each other. Step 2 needs step 3 done first.
+Steps 1 and 3 are independent of each other. Step 2 needs both done first.
 Step 4 can happen any time after step 1 (most third-party catalogs just want
 a working `pip install`/`uvx` command). Step 5 needs step 1: the bundle
 (Phase 9, Task 2) launches the PyPI package.
 
+Before tagging, replace the version in `pyproject.toml`, `maverick/__init__.py`,
+`tests/structure/test_package.py`, `server.json` (three places), `README.md`, and
+`docs/runbooks/database-setup.md`, run `uv lock`, and write the release notes in
+`docs/generated/release-notes/`.
+
 ## Step 1: PyPI publish
 
-**Credential needed:** either a PyPI trusted-publisher binding configured on
-the `wshobson/maverick-mcp` GitHub repo (no token, OIDC-based), or a
-`PYPI_API_TOKEN` (a PyPI API token scoped to the `maverick-mcp-server`
-project, which can only exist once the name transfer below completes).
+**Credential needed:** none in the repository. PyPI trusts the workflow through
+OIDC. The trusted publisher is owner `wshobson`, repository `maverick-mcp`,
+workflow `publish.yml`, environment `pypi`. The workflow's `publish-pypi` job runs
+in the GitHub environment named `pypi`, so all four values must match, or PyPI
+rejects the run as `invalid-publisher`.
 
 **Reversible?** No. A version number published to PyPI can never be reused,
 even if yanked. Publishing a version is a one-time, permanent action.
 
-**Status (2026-12-21):** the PyPI name `maverick-mcp-server` is held by an
-unrelated, dormant project (all releases removed 2026-06-10, source
-repositories gone), so the trusted-publishing exchange fails with
-`invalid-publisher` no matter how the publisher is configured. A PEP 541
-transfer request is on file with PyPI support (https://github.com/pypi/support/issues/12150);
-on 2026-12-18 PyPI support started contacting the current owner. After the transfer: add the
-publisher on the project's own Publishing settings (owner `wshobson`,
-repository `maverick-mcp`, workflow `publish.yml`, environment `pypi`), then
-run `gh workflow run publish.yml --ref v1.2.3 -f confirm=publish`, which
-rebuilds the tag, publishes to PyPI, and re-pushes the `1.2.3` and `latest`
-image tags. Its `publish-mcp-registry` job fails, because the registry does not
-accept the same version twice. Without `--ref v1.2.3` the run builds
-`main`, which carries post-release changes under the same version number,
-and tags the image `main`. Until then the README must not point installs at
-the PyPI name. In the next release after the transfer, add a `pypi` package
-entry to `server.json` and make `publish-mcp-registry` wait for `publish-pypi`
-as well.
+**The old name:** `maverick-mcp-server` on PyPI belongs to an unrelated, dormant
+project. A transfer request is on file with PyPI support
+(<https://github.com/pypi/support/issues/12150>). If it succeeds, the old name can
+point people to `maverick-stock-mcp`.
 
-### Option A: trusted publishing + the publish workflow
+### Option A: the publish workflow
 
-1. In the PyPI project's own Publishing settings, add a trusted publisher.
-   (The pending-publisher form at
-   <https://pypi.org/manage/account/publishing/> rejects this name because
-   the project already exists.)
-   - Owner: `wshobson`
-   - Repository: `maverick-mcp`
-   - Workflow: `publish.yml`
-   - Environment: `pypi`. The workflow's `publish-pypi` job runs inside the
-     GitHub environment named `pypi`, so the publisher must name it; a
-     blank environment does not match and PyPI rejects the run as
-     `invalid-publisher`.
-2. Start the workflow. For a new version, pushing its tag fires the tag
-   trigger (`git push origin vX.Y.Z`). The `v1.2.3` tag is already on
-   GitHub, and pushing an existing tag again fires nothing, so dispatch the
-   run against the tag instead:
-   ```bash
-   gh workflow run publish.yml --repo wshobson/maverick-mcp --ref v1.2.3 -f confirm=publish
-   ```
-3. Watch the run: `gh run watch --repo wshobson/maverick-mcp`.
+Pushing a new tag starts it: `git push origin vX.Y.Z`. Watch the run with
+`gh run watch --repo wshobson/maverick-mcp`.
+
+If a job fails after another one has published, rerun only the failed jobs with
+`gh run rerun <run-id> --failed`. PyPI and the registry both refuse a version that
+they already have.
 
 ### Option B: manual build and upload (no workflow needed)
 
-Also blocked until the name transfer. Build from a clean checkout of the
-release tag, not `main`: `main` already carries post-release changes under
-the same version number.
+Build from a clean checkout of the release tag, not `main`.
 
 ```bash
 uv build
 uv publish  # prompts for a PyPI token, or reads UV_PUBLISH_TOKEN
 ```
 
-Or with `twine`:
-
-```bash
-uv build
-uvx twine upload dist/*
-```
-
 ### After publish (either option)
 
-Verify from a clean environment (no local editable install shadowing the
-real package):
+Verify from a clean environment:
 
 ```bash
-uvx maverick-mcp-server --help
-pip install "maverick-mcp-server[backtesting,research]"
+uvx maverick-stock-mcp@latest --help
+uvx "maverick-stock-mcp[backtesting,research]" --help
 ```
-
-Then edit the latest GitHub release notes to remove any "install from source
-until published" phrasing and state real PyPI availability.
 
 ## Step 2: official MCP Registry publish
 
-**Depends on:** Step 3 (the registry verifies ownership by reading the
-`io.modelcontextprotocol.server.name` label from the published image, which
-must match the `server.json` `name` field). A `pypi` entry would also need
-Step 1, because the registry checks the `mcp-name` comment in the published
-package's README.
+**Depends on:** Steps 1 and 3. The registry verifies ownership twice: by the
+`mcp-name` comment in the published package's README, and by the
+`io.modelcontextprotocol.server.name` label on the published image. Both must
+match the `server.json` `name` field.
 
 **Credential needed:** `mcp-publisher` registry auth -- typically a GitHub
 OAuth login tied to the `wshobson` account (the registry uses GitHub identity
@@ -143,8 +111,8 @@ mcp-publisher publish
 
 Run this from the repo root so `mcp-publisher` picks up `server.json`. The
 `publish-mcp-registry` job in `.github/workflows/publish.yml` already runs
-`mcp-publisher` (with `login github-oidc`) once `publish-ghcr` succeeds in
-the same run -- pick one path, not both.
+`mcp-publisher` (with `login github-oidc`) once `publish-pypi` and
+`publish-ghcr` succeed in the same run -- pick one path, not both.
 
 Verify the listing appears in the registry's search/detail page for
 `io.github.wshobson/maverick-mcp`.
@@ -184,15 +152,17 @@ That command fits images built from the current two-stage Dockerfile, which
 puts the venv on `PATH`. The published `1.1.0` image predates it: its venv
 is not on `PATH`, so use `uv run python -m maverick.server --help` there.
 
-### The Docker package entry in server.json
+### The package entries in server.json
 
-The GHCR image is the only package in `server.json`. The image's default
+The PyPI entry has its own `version` field and runs `uvx maverick-stock-mcp`,
+which uses STDIO by default. For the Docker entry, the image's default
 command serves HTTP, so the entry's `packageArguments` start it with
 `maverick-mcp --transport stdio`, and `runtimeArguments` mount the
 `maverick-data` volume. The registry rejects an `oci` entry that has a
 `version` field and any remote on `localhost`.
 
-For a new release, bump the top-level `version` and the `identifier` tag,
+For a new release, bump the top-level `version`, the PyPI entry's `version`,
+and the image's `identifier` tag,
 re-validate (see below), and let Step 2 push the updated `server.json`.
 
 ## Step 4: third-party registry submissions
@@ -236,18 +206,18 @@ delisting on request but there is no self-service undo for most of these.
 
 **Reversible?** Yes -- release assets can be deleted and re-uploaded.
 
-**Status:** no release carries a bundle. The v1.0.0 asset was removed on
-2026-09-05 because it launched the PyPI name.
+**Status:** v1.3.0 is the first release whose bundle works, because it is the
+first version on PyPI.
 
 ```bash
 make bundle   # builds dist/maverick-mcp.mcpb (thin bundle: launches the
               # PyPI package via uvx; requires uv + the PyPI publish first)
 npx @anthropic-ai/mcpb validate dist/manifest.json  # official validator
-gh release upload v1.2.3 dist/maverick-mcp.mcpb
+gh release upload vX.Y.Z dist/maverick-mcp.mcpb
 ```
 
 The bundle vendors no code -- its manifest launches
-`uvx --from maverick-mcp-server==<version> maverick-mcp --transport stdio`,
+`uvx --from maverick-stock-mcp==<version> maverick-mcp --transport stdio`,
 so it only works after Step 1 (PyPI) and on machines with uv installed.
 Run the validator before uploading; the mcpb CLI is the authority on
 manifest correctness. Verify the asset shows up on the release page and

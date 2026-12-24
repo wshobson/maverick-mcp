@@ -102,7 +102,7 @@ format:
 # CI typecheck job.
 typecheck:
 	@echo "Running type checker..."
-	@uv run --extra dev --extra backtesting --extra research ty check maverick tests evals
+	@uv run --extra dev --extra backtesting --extra research ty check maverick tests evals scripts tools
 
 docs-check:
 	@echo "Checking documentation catalog..."

@@ -274,7 +274,7 @@ async def wheel_checks(python: Path, state: Path, evidence: Evidence) -> None:
         f"modules={OPTIONAL_MODULES!r}; "
         "print(json.dumps({'origin':maverick.__file__,'prefix':sys.prefix,"
         "'optional':{m:importlib.util.find_spec(m) is not None for m in modules},"
-        "'versions':{d:importlib.metadata.version(d) for d in ['maverick-mcp-server','fastmcp','mcp']}}))"
+        "'versions':{d:importlib.metadata.version(d) for d in ['maverick-stock-mcp','fastmcp','mcp']}}))"
     )
     observed = json.loads(evidence.command([str(python), "-I", "-c", probe], cwd=state))
     evidence.check(

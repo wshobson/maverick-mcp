@@ -4,7 +4,7 @@
 def test_version_is_importable():
     import maverick
 
-    assert maverick.__version__ == "1.2.3"
+    assert maverick.__version__ == "1.3.0"
 
 
 def verify_core_wheel_installation() -> None:
@@ -27,7 +27,7 @@ def verify_core_wheel_installation() -> None:
     origin = Path(maverick.__file__).resolve()
     assert "site-packages" in origin.parts, origin
     assert Path(sys.prefix) in origin.parents, (origin, sys.prefix)
-    direct_url = distribution("maverick-mcp-server").read_text("direct_url.json")
+    direct_url = distribution("maverick-stock-mcp").read_text("direct_url.json")
     assert not direct_url or not json.loads(direct_url).get("dir_info", {}).get(
         "editable"
     )

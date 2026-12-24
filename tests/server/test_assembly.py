@@ -246,11 +246,21 @@ async def test_instructions_name_only_real_tools():
     assert "never places orders" in instructions
     words = set(re.findall(r"\b[a-z]+(?:_[a-z]+)*_?(?=\W)", instructions))
     mentioned = {word for word in words if "_" in word}
-    assert mentioned
+    prefixes = {word for word in mentioned if word.endswith("_")}
+    assert prefixes == {
+        "market_data_",
+        "technical_",
+        "screening_",
+        "screening_get_",
+        "portfolio_",
+        "backtesting_",
+        "research_",
+    }
     # The instructions say these are present only when their extra is installed.
     if not backtesting_extra_available():
-        mentioned.remove("backtesting_")
+        prefixes.remove("backtesting_")
     if not research_extra_available():
-        mentioned.remove("research_")
-    for word in mentioned:
-        assert any(name.startswith(word) for name in names), word
+        prefixes.remove("research_")
+    for prefix in prefixes:
+        assert any(name.startswith(prefix) for name in names), prefix
+    assert {word for word in mentioned if not word.endswith("_")} <= names

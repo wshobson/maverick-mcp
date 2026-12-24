@@ -73,10 +73,10 @@ The core install has no research tools. Install the extra to enable all 3:
 uv sync --extra research
 ```
 
-or, from the release tag:
+or, from PyPI:
 
 ```bash
-pip install "maverick-mcp-server[research] @ git+https://github.com/wshobson/maverick-mcp@v1.2.3"
+pip install "maverick-stock-mcp[research]"
 ```
 
 If the extra is absent, `maverick.research.tools.register()` logs one clear

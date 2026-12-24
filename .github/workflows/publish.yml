@@ -1,9 +1,7 @@
-# Release publishing: GHCR image -> MCP Registry, and PyPI in parallel.
+# Release publishing: PyPI and the GHCR image in parallel, then the MCP Registry.
 #
-# publish-pypi fails with invalid-publisher until the PyPI name transfers and
-# trusted publishing is configured (see docs/runbooks/releasing.md). It does
-# not block the other jobs: server.json lists only the GHCR image, so the
-# registry entry depends on publish-ghcr.
+# server.json lists both the PyPI package and the image, and the registry checks
+# that both exist, so its job waits for the other two.
 #
 # The MCP Registry job authenticates via GitHub OIDC (no secret needed);
 # the io.github.wshobson/* namespace is proven by the repo identity.
@@ -62,7 +60,7 @@ jobs:
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
 
   publish-mcp-registry:
-    needs: publish-ghcr
+    needs: [publish-pypi, publish-ghcr]
     runs-on: ubuntu-latest
     permissions:
       id-token: write # MCP Registry OIDC authentication
