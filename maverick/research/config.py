@@ -11,17 +11,13 @@ three paths (`TavilySearchProvider` was deleted in Task 2 as a zero-caller).
 The remaining defaults are the literals the three surviving research paths
 honor in `maverick_mcp/api/routers/research.py`:
 
-- `default_research_depth` ("standard"), `default_max_sources` (10),
-  `default_timeframe` ("1m"): the `research_comprehensive_research` tool's
-  own parameter defaults (lines 956-959), matching `ResearchRequest`'s
-  (lines 45-54). `research_scope`/`timeframe` also match
-  `comprehensive_research()`'s own signature defaults (lines 489, 491), but
-  `max_sources` does not -- that function defaults to 15 (line 490). The
-  tool wrapper always passes an explicit value
-  (`max_sources=max_sources or 15`, line 1005); since the tool's own default
-  (10) is truthy, that expression evaluates to 10 whenever the caller omits
-  `max_sources`, so 15 is never actually exercised through the exposed tool
-  and 10 is the correct value to pin here.
+- `default_research_depth` ("standard") and `default_timeframe` ("1m"): the
+  `research_comprehensive_research` tool's own parameter defaults (lines
+  956-959), matching `ResearchRequest`'s (lines 45-54) and
+  `comprehensive_research()`'s own signature (lines 489, 491).
+  `default_max_sources` was 10 there, and no search ever applied it. It is a
+  real limit here, so it defaults to none: 10 would cut "exhaustive" research
+  from 15 sources and leave "comprehensive" no room for extra searches.
 - `depth_timeout_seconds`: `_get_timeout_for_research_scope`'s
   `timeout_mapping` (lines 144-149), whose `240.0` fallback for an unknown
   scope (line 152) equals the "standard" entry, so no separate fallback
@@ -129,8 +125,8 @@ class ResearchSettings(BaseModel):
         default_factory=lambda: _env_str("RESEARCH_DEFAULT_DEPTH", "standard"),
         validate_default=True,
     )
-    default_max_sources: int = Field(
-        default_factory=lambda: _env_int("RESEARCH_DEFAULT_MAX_SOURCES", 10)
+    default_max_sources: int | None = Field(
+        default_factory=lambda: _env_int("RESEARCH_DEFAULT_MAX_SOURCES", 0) or None
     )
     default_timeframe: str = Field(
         default_factory=lambda: _env_str("RESEARCH_DEFAULT_TIMEFRAME", "1m")

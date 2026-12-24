@@ -239,8 +239,8 @@ Run comprehensive web-search-backed research on a financial topic.
   `day_trader`
 - `research_scope` (str, optional): `basic`, `standard`, `comprehensive`,
   or `exhaustive` (default: `standard`)
-- `max_sources` (int, optional, default: 10) -- **advisory/echo-only**, see
-  note below
+- `max_sources` (int, optional): limit on the sources read, see
+  [Limiting the sources read](#limiting-the-sources-read)
 - `timeframe` (str, optional): `1d`, `1w`, `1m`, `3m`, `1y`. When omitted, Exa
   applies no date filter, and SearXNG and You.com use
   `RESEARCH_DEFAULT_TIMEFRAME`; see [Search window](#search-window)
@@ -270,16 +270,21 @@ Analyze market sentiment for a specific topic or sector.
 Runs at a fixed `basic` depth, 8-source budget -- matching the legacy
 `analyze_market_sentiment` override behavior.
 
-### `max_sources` is advisory, not a control knob
+### Limiting the sources read
 
-The ported `DeepResearchAgent`'s public methods have no `max_sources`
-parameter: `research_scope`/depth is the sole source-count control (each
-depth level maps to a fixed `max_sources` internally). The caller-supplied
-`max_sources` is recorded in the response metadata for API/observability
-parity with the legacy shape, but it does not change how many sources are
-actually fetched -- depth does. This mirrors what the live legacy tool
-already did in practice (its own source-reduction optimization step never
-actually fired through the exposed tool).
+Each source read is one LLM call. `research_scope` sets how many the main
+searches may use (`basic` 3, `standard` 5, `comprehensive` 10, `exhaustive` 15).
+The extra searches add up to 5 more sources for competitors, and up to 10 more for
+sentiment and the `day_trader` persona.
+
+`max_sources` limits the total, extra searches included. It cannot raise the
+number a scope allows. The main searches are served first, and extra searches run
+only if a page they find can still be read. `RESEARCH_DEFAULT_MAX_SOURCES` sets a
+limit for calls that pass none. The company and sentiment tools have fixed limits
+of 10 and 8.
+
+`max_sources_requested` and `max_sources_optimized` in the metadata both hold the
+limit that applied, or `null` when there was none.
 
 ### Response shape
 

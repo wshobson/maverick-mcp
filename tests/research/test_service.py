@@ -352,15 +352,51 @@ async def test_persona_and_scope_work_in_any_letter_case(configured_llm):
     assert result.research_metadata.scope == "basic"
 
 
-async def test_run_comprehensive_max_sources_defaults_from_settings(configured_llm):
+@pytest.mark.parametrize(
+    ("call", "settings", "limit"),
+    [
+        pytest.param(
+            lambda s: s.run_comprehensive("chips", max_sources=3), {}, 3, id="argument"
+        ),
+        pytest.param(
+            lambda s: s.run_comprehensive("chips"),
+            {"default_max_sources": 7},
+            7,
+            id="server-setting",
+        ),
+        pytest.param(lambda s: s.run_comprehensive("chips"), {}, None, id="none"),
+        pytest.param(lambda s: s.analyze_company("AAPL"), {}, 10, id="company"),
+        pytest.param(lambda s: s.analyze_sentiment("chips"), {}, 8, id="sentiment"),
+    ],
+)
+async def test_source_limit_reaches_the_agent_and_the_metadata(
+    configured_llm, call, settings, limit
+):
+    built: list[dict[str, Any]] = []
+
+    def agent_factory(**kwargs: Any) -> FakeAgent:
+        built.append(kwargs)
+        return FakeAgent(report=_fixture_report())
+
+    result = await call(
+        ResearchService(
+            settings=_configured_settings(**settings), agent_factory=agent_factory
+        )
+    )
+
+    assert built[0]["max_sources"] == limit
+    metadata = getattr(result, "research_metadata", None) or result.analysis_metadata
+    assert metadata.max_sources_requested == limit
+    assert metadata.max_sources_optimized == limit
+
+
+@pytest.mark.parametrize("max_sources", [0, -1])
+async def test_max_sources_below_one_is_rejected(configured_llm, max_sources):
     agent = FakeAgent(report=_fixture_report())
-    service = _service(agent)
 
-    result = await service.run_comprehensive("AAPL outlook")
-
-    assert isinstance(result, ComprehensiveResearchResult)
-    assert result.research_metadata.max_sources_requested == 10
-    assert result.research_metadata.max_sources_optimized == 10
+    with pytest.raises(ValueError, match="max_sources must be 1 or more"):
+        await _service(agent).run_comprehensive("chips", max_sources=max_sources)
+    assert agent.calls == []
 
 
 # ---------------------------------------------------------------------------
@@ -579,7 +615,7 @@ async def test_default_agent_factory_picks_the_searxng_provider(monkeypatch):
     captured: dict[str, Any] = {}
 
     class _StubAgent:
-        def __init__(self, *, search_clients, persona, default_depth) -> None:
+        def __init__(self, *, search_clients, **_kwargs) -> None:
             captured["clients"] = search_clients
 
     monkeypatch.setattr("maverick.research.service.DeepResearchAgent", _StubAgent)
@@ -616,7 +652,7 @@ async def test_youcom_request_freshness(
 
     clients = []
 
-    def build_agent(*, search_clients, persona, default_depth):
+    def build_agent(*, search_clients, **_kwargs):
         clients.extend(search_clients)
         return FakeAgent(report=_fixture_report())
 
@@ -638,7 +674,7 @@ async def test_default_agent_factory_picks_exa_by_default(monkeypatch):
     captured: dict[str, Any] = {}
 
     class _StubAgent:
-        def __init__(self, *, search_clients, persona, default_depth) -> None:
+        def __init__(self, *, search_clients, **_kwargs) -> None:
             captured["clients"] = search_clients
 
     monkeypatch.setattr("maverick.research.service.DeepResearchAgent", _StubAgent)
@@ -715,7 +751,7 @@ async def test_request_timeframe_reaches_the_search_provider(
 ):
     clients: list[Any] = []
 
-    def build_agent(*, search_clients, persona, default_depth):
+    def build_agent(*, search_clients, **_kwargs):
         clients.extend(search_clients)
         return FakeAgent(report=_fixture_report())
 

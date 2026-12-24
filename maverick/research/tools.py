@@ -104,8 +104,10 @@ async def research_run_comprehensive(
             minutes), "standard" (2, 5, 4 minutes), "comprehensive" (3, 10, 6
             minutes), or "exhaustive" (5, 15, 10 minutes). Any other value is an
             error. Default "standard".
-        max_sources: Has no effect on the search. `research_scope` sets the number
-            of sources, and this value is only repeated in the metadata.
+        max_sources: Most sources to read, 1 or more, to lower the cost. It counts
+            the extra "day_trader" sources too, and those searches do not run if
+            there is no room left. It cannot raise the number that `research_scope`
+            sets. If omitted, only `research_scope` and `persona` set the number.
         timeframe: How recently sources were published: "1d", "1w", "1m", "3m", or
             "1y" ("7d" and "30d" also work). Any other value is an error. If omitted,
             some search providers cover all dates and others the last month, and some
@@ -136,7 +138,7 @@ async def research_analyze_company(
     """Research one company on the web and write an investor summary with sources.
 
     A language model reads up to 5 sources, or 10 with
-    `include_competitive_analysis`. Returns `company_analysis`
+    `include_competitive_analysis` or the "day_trader" persona. Returns `company_analysis`
     (`investment_summary`, up to 5 key insights, up to 3 themes, sentiment as
     bullish, bearish, or neutral, and a confidence score from 0 to 1) and
     `citations` with links.
@@ -165,7 +167,7 @@ async def research_analyze_company(
         persona: Investor viewpoint for judging and summarizing sources:
             "conservative", "moderate", "aggressive", or "day_trader". Any other
             value is an error. Default "moderate".
-            "day_trader" adds 5 searches for news and sentiment, with up to 10 more
+            "day_trader" adds 5 searches for news and sentiment, with up to 5 more
             sources and model calls, unless `include_competitive_analysis` is True.
     """
     try:
@@ -194,13 +196,13 @@ async def research_analyze_sentiment(
     and up to 3 themes, and `citations` with links.
 
     Use it for a quick view of the mood around a stock, sector, or theme. The
-    direction rests on up to 13 sources and reflects what was written, not prices
+    direction rests on up to 8 sources and reflects what was written, not prices
     or trading data. For a fuller report use research_run_comprehensive, and for
     analysts' ratings and price targets use market_data_get_analyst_ratings.
 
     Needs a web search provider and a language model provider set up on the server.
     If either is missing, it searches nothing and returns `error_type`
-    "not_configured" with what to set. Each run makes 6 searches and up to 14
+    "not_configured" with what to set. Each run makes 6 searches and up to 9
     model calls and stops after 2 minutes. Model calls, and searches on a paid
     provider, are billed to the user's own account, and a repeat costs the same again.
     `error_type` "insufficient_evidence" means that it found no usable source, not

@@ -14,9 +14,12 @@ keys (`keywords`, `sources`, `risk_focus`, `time_horizon`) are read by
 the graph and analyzer modules.
 """
 
+import sys
 from typing import TypedDict
 
 from maverick.research.types import Persona, ResearchDepth
+
+NO_SOURCE_LIMIT = sys.maxsize
 
 
 class DepthConfig(TypedDict):

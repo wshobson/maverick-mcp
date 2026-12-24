@@ -57,8 +57,8 @@ class ResearchRunner(Protocol):
 
 
 class AgentFactory(Protocol):
-    """Builds one `ResearchRunner` per call, parameterized by the resolved persona/depth and the
-    search window (`None` when the caller did not ask for one). See `service.py`'s module
+    """Builds one `ResearchRunner` per call, parameterized by the resolved persona/depth, the
+    search window, and the source limit (each `None` when the caller did not ask for one). See `service.py`'s module
     docstring, "Injectable seam" section."""
 
     def __call__(
@@ -67,6 +67,7 @@ class AgentFactory(Protocol):
         persona: Persona,
         default_depth: ResearchDepth,
         timeframe: str | None = None,
+        max_sources: int | None = None,
     ) -> ResearchRunner: ...
 
 
@@ -273,7 +274,7 @@ def build_metadata(
     persona: Persona,
     scope: ResearchDepth,
     timeframe: str | None,
-    max_sources: int,
+    max_sources: int | None,
 ) -> ResearchMetadata:
     """See `service.py`'s module docstring, "Envelope mapping" section for why
     `optimization_features`/`parallel_processing` are honest empty/disabled values rather than

@@ -182,8 +182,9 @@ class ResearchMetadata(BaseModel):
     scope: str
     timeframe: str | None
     """The publication window the search applied; `None` when it covered all dates."""
-    max_sources_requested: int
-    max_sources_optimized: int
+    max_sources_requested: int | None
+    """The limit on sources read; `None` when only the depth sets their number."""
+    max_sources_optimized: int | None
     sources_actually_used: int
     execution_mode: str
     is_partial_result: bool

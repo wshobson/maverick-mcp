@@ -416,3 +416,39 @@ def test_extra_searches_can_carry_a_report_on_their_own() -> None:
     )
     report = asyncio.run(agent.analyze_market_sentiment("AAPL", "only-extra"))
     assert report.sources_analyzed > 0
+
+
+@pytest.mark.parametrize(
+    ("max_sources", "depth", "persona", "main", "extra", "searches"),
+    [
+        pytest.param(None, "standard", "moderate", 5, 0, 2, id="no-limit"),
+        pytest.param(2, "standard", "moderate", 2, 0, 2, id="lower-than-the-depth"),
+        pytest.param(50, "standard", "moderate", 5, 0, 2, id="cannot-raise-the-depth"),
+        pytest.param(None, "standard", "day_trader", 5, 10, 7, id="extra-no-limit"),
+        pytest.param(12, "standard", "day_trader", 5, 5, 7, id="extra-one-per-search"),
+        pytest.param(8, "standard", "day_trader", 5, 3, 5, id="extra-fewer-searches"),
+        pytest.param(5, "standard", "day_trader", 5, 0, 2, id="no-room-for-extra"),
+    ],
+)
+def test_max_sources_limits_the_pages_read(
+    max_sources, depth, persona, main, extra, searches
+) -> None:
+    """Each page read is a paid model call, and so is each search on most providers, so
+    an extra search runs only when a page it finds can still be read."""
+    llm = FakeChatModel(responder=_tagged_responder, captured_prompts=[])
+    client = _TaggedSearchClient()
+    agent = DeepResearchAgent(
+        llm=llm,
+        search_clients=[client],
+        persona=persona,
+        default_depth=depth,
+        max_sources=max_sources,
+    )
+
+    report = asyncio.run(agent.research_topic("AAPL", "limit"))
+
+    pages = _read_pages(llm)
+    assert sum("main" in page for page in pages) == main
+    assert sum("extra" in page for page in pages) == extra
+    assert len(client.queries) == searches
+    assert report.sources_analyzed == len(report.citations) == main + extra

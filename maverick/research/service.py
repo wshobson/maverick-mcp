@@ -69,10 +69,9 @@ dishonest) and `parallel_processing` is always `enabled=False`/`max_concurrent_r
 (the sequential graph, per `agents/graph.py`'s module docstring, has no parallel-subagent path).
 `execution_mode` is `"sequential_graph"`, naming the real architecture rather than legacy's
 `"progressive_timeout_protected"`. `max_sources_requested`/`max_sources_optimized` are always
-equal: the ported `DeepResearchAgent`'s public methods (`agents/graph.py`) have no `max_sources`
-parameter at all -- `RESEARCH_DEPTH_LEVELS[depth]["max_sources"]` is the sole source count control,
-so legacy's `_optimize_sources_for_timeout` reduction step has nothing left to optimize and does
-not port; the caller-supplied `max_sources` is recorded for API/observability parity only.
+equal: legacy's `_optimize_sources_for_timeout` reduction step does not port. Both hold the limit
+on sources read that the agent was built with, extra searches included, or `None` when only
+`RESEARCH_DEPTH_LEVELS[depth]["max_sources"]` and the extra searches set the number.
 `timeout_warning`/`elapsed_time` ARE real, computed from `report.execution_time_ms` against the
 resolved timeout budget (not a legacy fallback).
 
@@ -81,10 +80,8 @@ resolved timeout budget (not a legacy fallback).
 Adapted from the legacy router's OUTER `except TimeoutError` block (`research.py:718-749`) -- the
 one built from real values it already had in scope (`used_timeout`, `research_scope`), NOT the
 inner `_execute_research_with_direct_timeout`'s buggy status="timeout" dict (which read the same
-nonexistent keys the success path did). `suggestions` drops legacy's `reduce_sources` entry (which
-told callers to reduce `max_sources` to speed things up) since `max_sources` has no effect on
-execution time in this port -- keeping it would be a suggestion that lies about what changing the
-parameter does.
+nonexistent keys the success path did). `suggestions` drops legacy's `reduce_sources` entry: only
+one of the three tools takes `max_sources`, and a smaller scope also makes fewer searches.
 
 ## Configuration errors
 
@@ -169,6 +166,7 @@ class ResearchService:
         persona: Persona,
         default_depth: ResearchDepth,
         timeframe: str | None = None,
+        max_sources: int | None = None,
     ) -> DeepResearchAgent:
         search: WebSearchProvider
         if self._settings.search_backend == "searxng":
@@ -201,7 +199,10 @@ class ResearchService:
                 timeframe=timeframe,
             )
         return DeepResearchAgent(
-            search_clients=[search], persona=persona, default_depth=default_depth
+            search_clients=[search],
+            persona=persona,
+            default_depth=default_depth,
+            max_sources=max_sources,
         )
 
     def _search_configured(self) -> bool:
@@ -275,12 +276,17 @@ class ResearchService:
             if max_sources is not None
             else self._settings.default_max_sources
         )
+        if sources is not None and sources < 1:
+            raise ValueError(f"max_sources must be 1 or more, got {sources}")
         tf = require_known_timeframe(timeframe or self._settings.default_timeframe)
         timeout_seconds = self._timeout_seconds(scope)
 
         try:
             agent = self._agent_factory(
-                persona=resolved_persona, default_depth=scope, timeframe=timeframe
+                persona=resolved_persona,
+                default_depth=scope,
+                timeframe=timeframe,
+                max_sources=sources,
             )
             report = await asyncio.wait_for(
                 agent.research_topic(
@@ -354,7 +360,9 @@ class ResearchService:
         timeout_seconds = self._timeout_seconds(scope)
 
         try:
-            agent = self._agent_factory(persona=resolved_persona, default_depth=scope)
+            agent = self._agent_factory(
+                persona=resolved_persona, default_depth=scope, max_sources=sources
+            )
             report = await asyncio.wait_for(
                 agent.research_company_comprehensive(
                     symbol=symbol,
@@ -433,7 +441,10 @@ class ResearchService:
 
         try:
             agent = self._agent_factory(
-                persona=resolved_persona, default_depth=scope, timeframe=tf
+                persona=resolved_persona,
+                default_depth=scope,
+                timeframe=tf,
+                max_sources=sources,
             )
             report = await asyncio.wait_for(
                 agent.analyze_market_sentiment(
