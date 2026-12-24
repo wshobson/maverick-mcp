@@ -645,14 +645,29 @@ Hidden Markov Model -- the name is kept for backward compatibility.
 `method="kmeans"` is real k-means clustering; `method="threshold"` is a
 zero-model rule-based classifier on trend slope and volatility. The
 returned `method` field reports what was **actually** used, which can
-differ from the request: fitting silently falls back to `"threshold"` when
-there isn't enough history to fit a genuine statistical model or the fit
-itself fails (in practice, this tool's own default 365-day lookback is
-usually *not* enough for `n_regimes=3`; use a longer `start_date`/`end_date`
-range to fit a real model). Each `recent_regime_history` entry's
+differ from the request: fitting falls back to `"threshold"` when there isn't
+enough history to fit a genuine statistical model or the fit itself fails, and
+`note` then says why (it is `null` otherwise). A fit needs
+`lookback_period + max(50, 20 * n_regimes)` daily prices, so the default
+365-day range is enough for the default arguments. On ranges under about 18
+months the training windows are closer together than on longer ones, so they
+overlap more and hold less independent evidence. Each `recent_regime_history` entry's
 `probabilities` are the fitted model's real posterior when one exists,
 otherwise an honest one-hot vector at the assigned regime -- never a
 fabricated uniform distribution.
+
+Regimes found by `hmm` and `kmeans` are numbered by the average daily return of
+their days (measured over the trailing 20 days), so 0 is always the weakest and
+the last number the strongest. The name follows from the same average:
+`Bull/Trending` above 0.1% a day, `Bear/Declining` below -0.1%, and
+`Sideways/Uncertain` in between. Regimes with the same direction get their
+yearly volatility added to the name, for example
+`"Bull/Trending (14.2% volatility)"`. The threshold rules give three regimes at
+most: `n_regimes` in the response is then 3 even if more were requested, and
+with `n_regimes=2` regime 1 is `Sideways or Bull`. The `regime_aware` strategy
+of `backtesting_run_ml_strategy_backtest` uses the same numbers and names, and
+trades its fastest SMA crossover (5/20) in regime 0, 10/30 in regime 1 and
+20/50 in regime 2.
 
 **Tool name**: `backtesting_analyze_market_regimes` (readOnlyHint: true)
 
@@ -660,7 +675,7 @@ fabricated uniform distribution.
 - `symbol` (str, required)
 - `start_date`, `end_date` (str, optional)
 - `method` (str, default: "hmm"): `hmm` (Gaussian-mixture clustering; see above), `kmeans`, or `threshold`
-- `n_regimes` (int, default: 3)
+- `n_regimes` (int, default: 3): at least 2
 - `lookback_period` (int, default: 50)
 
 **Returns** (`MarketRegimeAnalysis`):
@@ -669,6 +684,7 @@ fabricated uniform distribution.
   "symbol": "AAPL",
   "analysis_period": "2023-01-01 to 2024-01-01",
   "method": "hmm",
+  "note": null,
   "n_regimes": 3,
   "regime_names": {"0": "Bear/Declining", "1": "Sideways/Uncertain", "2": "Bull/Trending"},
   "current_regime": 2,

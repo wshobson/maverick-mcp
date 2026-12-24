@@ -44,7 +44,8 @@ async def backtesting_run_ml_strategy_backtest(
         symbol: Stock or ETF symbol, for example AAPL, SPY, or BRK.B.
         strategy_type: "ml_predictor" trades a random forest's forecast of 5-day
             moves above 2 percent. "regime_aware" switches between three SMA
-            crossovers by market regime. "ensemble" trades when a 10/20-day and a
+            crossovers by market regime, the fastest in the weakest regime. Its
+            averages start again at each switch, so it often makes no trades. "ensemble" trades when a 10/20-day and a
             5/15-day SMA crossover agree. "adaptive" (or "online_learning")
             currently gives the same trades as a plain 10/20-day SMA crossover.
             Default "ml_predictor".
@@ -154,22 +155,22 @@ async def backtesting_analyze_market_regimes(
 ) -> dict[str, Any]:
     """Sort a symbol's past days into market regimes and report the current one.
 
-    Returns `current_regime` as a number, the percent of days (0 to 100) in each
-    regime, average length in trading days, number of switches, and the last 20 days
-    with probabilities.
+    Returns `current_regime` as a number, `regime_names`, the percent of days (0 to
+    100) in each regime, average length in trading days, number of switches, and the
+    last 20 days with probabilities.
 
-    Read `method` in the result first, because it can differ from your request:
+    - "hmm" (a Gaussian mixture, not a true hidden Markov model) and "kmeans" find
+      groups of similar days and number them by average daily return over 20 days, 0
+      being the lowest. A group is named bull above 0.1 percent a day, bear below
+      minus 0.1, and sideways in between, so two groups can have the same direction.
     - "threshold" applies fixed rules to the 20-day trend and volatility: 0 is
       falling and volatile, 2 is rising and calm, and 1 is anything else.
-    - "hmm" (a Gaussian mixture, not a true hidden Markov model) and "kmeans" find
-      groups of similar days. Their numbers have no fixed meaning, so ignore the
-      bear and bull labels in `regime_names`.
 
-    The default one-year range is too short for "hmm" and "kmeans", and "threshold"
-    is then used without a warning. Set start_date at least 18 months back for them.
-    To test trades based on regimes, use backtesting_run_ml_strategy_backtest with
-    "regime_aware". Prices come from Yahoo Finance and are saved in the local price
-    cache.
+    If the range is too short to find groups, "threshold" is used instead: `method`
+    says so and `note` says why. Groups differ from one symbol or date range to the
+    next. To test trades based on regimes, use backtesting_run_ml_strategy_backtest
+    with "regime_aware". Prices come from Yahoo Finance and are saved in the local
+    price cache.
 
     Args:
         symbol: Stock or ETF symbol, for example AAPL, SPY, or BRK.B.
@@ -178,10 +179,12 @@ async def backtesting_analyze_market_regimes(
         end_date: Last day of prices as YYYY-MM-DD. Default: today.
         method: "hmm", "kmeans", or "threshold". Any other name is an error. Default
             "hmm".
-        n_regimes: Number of regimes for "hmm" and "kmeans". Default 3. Keep 3 when
-            "threshold" is used, because its rules always give three.
+        n_regimes: Number of regimes, at least 2. "threshold" gives at most three,
+            and with 2 its regime 1 is every day that is not falling and volatile.
+            Default 3.
         lookback_period: Trading days of prices used to sort each day. Use at least
-            20. The range must hold 50 more days than this. Default 50.
+            20. The range must hold 50 more days than this, and 60 more for "hmm" or
+            "kmeans" with 3 regimes. Default 50.
     """
     try:
         service = require_service()

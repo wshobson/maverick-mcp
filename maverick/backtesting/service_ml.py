@@ -252,6 +252,9 @@ class _ExtendedBacktestingMixin(_WalkForwardMixin):
                     f"{lookback_period + 50} data points)"
                 )
 
+            if n_regimes < 2:
+                raise ValueError("n_regimes must be at least 2")
+
             detector = MarketRegimeDetector(
                 method=method, n_regimes=n_regimes, lookback_period=lookback_period
             )
@@ -271,12 +274,15 @@ class _ExtendedBacktestingMixin(_WalkForwardMixin):
                 )
 
             regimes = [r.regime for r in regime_history]
-            regime_counts = {i: regimes.count(i) for i in range(n_regimes)}
+            regime_count = detector.regime_count
+            regime_counts = {i: regimes.count(i) for i in range(regime_count)}
             regime_percentages = {
                 k: (v / len(regimes)) * 100 for k, v in regime_counts.items()
             }
 
-            regime_durations: dict[int, list[int]] = {i: [] for i in range(n_regimes)}
+            regime_durations: dict[int, list[int]] = {
+                i: [] for i in range(regime_count)
+            }
             current_regime = regimes[0]
             duration = 1
             for regime in regimes[1:]:
@@ -296,13 +302,14 @@ class _ExtendedBacktestingMixin(_WalkForwardMixin):
                 symbol=symbol,
                 analysis_period=f"{start} to {end}",
                 method=detector.method,  # what was used; fit_regimes may fall back
-                n_regimes=n_regimes,
-                # Hardcoded regardless of n_regimes -- a legacy quirk, preserved verbatim.
-                regime_names={
-                    0: "Bear/Declining",
-                    1: "Sideways/Uncertain",
-                    2: "Bull/Trending",
-                },
+                note=(
+                    f"Method {method!r} was not used: {detector.fallback_reason}. "
+                    "The fixed threshold rules were used instead."
+                    if detector.fallback_reason
+                    else None
+                ),
+                n_regimes=regime_count,
+                regime_names=detector.regime_names,
                 current_regime=regimes[-1] if regimes else 1,
                 regime_counts=regime_counts,
                 regime_percentages=regime_percentages,

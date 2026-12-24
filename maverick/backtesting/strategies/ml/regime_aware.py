@@ -45,9 +45,10 @@ class RegimeAwareStrategy(Strategy):
         """Initialize regime-aware strategy.
 
         Args:
-            regime_strategies: Dictionary mapping regime labels to strategies
+            regime_strategies: Dictionary mapping regime numbers to strategies,
+                from the weakest mean return (0) to the strongest
             regime_detector: Market regime detector instance
-            regime_names: Names for each regime
+            regime_names: Names for each regime. Default: the detector's names.
             switch_threshold: Probability threshold for regime switching
             min_regime_duration: Minimum duration before switching regimes
             parameters: Additional parameters
@@ -55,7 +56,7 @@ class RegimeAwareStrategy(Strategy):
         super().__init__(parameters)
         self.regime_strategies = regime_strategies
         self.regime_detector = regime_detector or MarketRegimeDetector()
-        self.regime_names = regime_names or {0: "Bear", 1: "Sideways", 2: "Bull"}
+        self._regime_names = regime_names
         self.switch_threshold = switch_threshold
         self.min_regime_duration = min_regime_duration
 
@@ -75,6 +76,11 @@ class RegimeAwareStrategy(Strategy):
     def description(self) -> str:
         """Get strategy description."""
         return f"Regime-aware strategy switching between {len(self.regime_strategies)} strategies based on market conditions"
+
+    @property
+    def regime_names(self) -> dict[int, str]:
+        """Names for each regime; the detector's own change when it is fitted."""
+        return self._regime_names or self.regime_detector.regime_names
 
     def fit_regime_detector(self, data: DataFrame) -> None:
         """Fit regime detector to historical data.
