@@ -21,3 +21,35 @@ updates:
         update-types:
           - minor
           - patch
+
+  - package-ecosystem: docker
+    directory: "/"
+    schedule:
+      interval: weekly
+    groups:
+      minor-and-patch:
+        update-types:
+          - minor
+          - patch
+    # The image's Python version follows .python-version, which CI tests. CI
+    # does not build the image, so a newer Python would look green here.
+    ignore:
+      - dependency-name: python
+        update-types:
+          - version-update:semver-major
+          - version-update:semver-minor
+
+  - package-ecosystem: docker-compose
+    directory: "/"
+    schedule:
+      interval: weekly
+    groups:
+      minor-and-patch:
+        update-types:
+          - minor
+          - patch
+    # A new Postgres major version cannot read the existing data volume.
+    ignore:
+      - dependency-name: postgres
+        update-types:
+          - version-update:semver-major

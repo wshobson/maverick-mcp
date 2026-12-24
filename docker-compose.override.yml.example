@@ -5,7 +5,7 @@
 services:
   backend:
     # Development mode
-    command: python -m maverick.server --transport http --host 0.0.0.0 --port 8003
+    command: python -m maverick.server --transport http --host 0.0.0.0 --port 8000
     environment:
       # Override for development
       - LOG_LEVEL=debug
@@ -35,7 +35,7 @@ services:
   #     - PGADMIN_DEFAULT_EMAIL=admin@maverick.local
   #     - PGADMIN_DEFAULT_PASSWORD=admin
   #   ports:
-  #     - "5050:80"
+  #     - "127.0.0.1:5050:80"
   #   depends_on:
   #     - postgres
 
@@ -45,6 +45,6 @@ services:
   #   environment:
   #     - REDIS_HOSTS=local:redis:6379
   #   ports:
-  #     - "8081:8081"
+  #     - "127.0.0.1:8081:8081"
   #   depends_on:
   #     - redis
