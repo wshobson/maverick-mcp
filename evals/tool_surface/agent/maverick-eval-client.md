@@ -45,13 +45,16 @@ tools:
   - mcp__maverick__portfolio_import_positions
   - mcp__maverick__portfolio_journal_add_trade
   - mcp__maverick__portfolio_journal_close_trade
+  - mcp__maverick__portfolio_journal_delete_trade
   - mcp__maverick__portfolio_journal_list_trades
   - mcp__maverick__portfolio_journal_review
+  - mcp__maverick__portfolio_journal_update_trade
   - mcp__maverick__portfolio_remove_position
   - mcp__maverick__portfolio_risk_adjusted_analysis
   - mcp__maverick__portfolio_watchlist_add
   - mcp__maverick__portfolio_watchlist_brief
   - mcp__maverick__portfolio_watchlist_create
+  - mcp__maverick__portfolio_watchlist_delete
   - mcp__maverick__portfolio_watchlist_list
   - mcp__maverick__portfolio_watchlist_remove
   - mcp__maverick__screening_get_all

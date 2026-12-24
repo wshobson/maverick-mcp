@@ -1,7 +1,7 @@
 """Trade-journal MCP tool functions, split out of `tools.py` purely to stay
 under the package's 500-line-per-file cap
 (`tests/structure/test_harness_rules.py`) -- `tools.py` was already close to
-the cap before these five tools existed. Same layer as `tools.py` in the
+the cap before these tools existed. Same layer as `tools.py` in the
 layers contract (`tools : tools_journal`, colon-joined siblings, mirrors
 `backtesting.tools : backtesting.tools_ml : backtesting.tools_support`).
 
@@ -10,7 +10,7 @@ service` pair rather than sharing `tools.py`'s: `JournalService` is a
 standalone domain service unrelated to `PortfolioService` (see
 `service_journal.py`'s module docstring for why it isn't composed inside
 `PortfolioService`), so there is no shared state to thread through, and
-keeping it here avoids a circular import (`tools.py` imports the five tool
+keeping it here avoids a circular import (`tools.py` imports the tool
 functions from this module; this module needs nothing back from
 `tools.py`). `tools.py`'s own `configure()` forwards its optional
 `journal_service` argument to `configure()` here.
@@ -57,6 +57,22 @@ def _trade_payload(entry: JournalEntryPayload) -> dict[str, Any]:
     return payload
 
 
+def _decimal(value: float | None) -> Decimal | None:
+    return None if value is None else Decimal(str(value))
+
+
+def _check_date(name: str, value: str | None) -> None:
+    if value is None:
+        return
+    try:
+        datetime.fromisoformat(value)
+    except ValueError:
+        raise ValueError(
+            f"{name} must be an ISO 8601 date or datetime, for example 2026-03-15 or "
+            f"2026-03-15T14:30:00Z; got {value!r}"
+        ) from None
+
+
 async def portfolio_journal_add_trade(
     symbol: str,
     side: _Side,
@@ -75,8 +91,9 @@ async def portfolio_journal_add_trade(
 
     Returns the saved trade. Keep its `id` for portfolio_journal_close_trade.
     `trade_status` is "open"; `status` is only the result of this call. Every call
-    logs another trade, and no tool can edit or delete one, so confirm the details
-    first. Nothing checks that the symbol exists. Writes only to the local database.
+    logs another trade, so do not repeat one that succeeded. To fix a mistake use
+    portfolio_journal_update_trade or portfolio_journal_delete_trade. Nothing checks
+    that the symbol exists. Writes only to the local database.
 
     Args:
         symbol: Stock or ETF symbol, for example AAPL. Saved in upper case, without
@@ -94,18 +111,8 @@ async def portfolio_journal_add_trade(
             example 2026-03-15 or 2026-03-15T14:30:00Z. Without a time zone it is read
             as UTC. Default: now.
     """
-    if entry_date is not None:
-        try:
-            datetime.fromisoformat(entry_date)
-        except ValueError:
-            return {
-                "status": "error",
-                "error": (
-                    "entry_date must be an ISO 8601 date or datetime, for "
-                    f"example 2026-03-15 or 2026-03-15T14:30:00Z; got {entry_date!r}"
-                ),
-            }
     try:
+        _check_date("entry_date", entry_date)
         journal_service = _require_journal_service()
         entry = await journal_service.add_trade(
             symbol=symbol,
@@ -133,10 +140,11 @@ async def portfolio_journal_close_trade(
     a short one, rounded to cents, without fees. The statistics in
     portfolio_get_strategy_performance are updated for each of the trade's tags.
 
-    A closed trade cannot be reopened or edited, so confirm the price first. This
-    closes the whole trade, with no partial close, and the exit date is always the
-    time of the call. It does not change portfolio holdings and sends no order: to
-    record the sale of a holding use portfolio_remove_position.
+    A closed trade cannot be reopened. This closes the whole trade, with no partial
+    close, and sets the exit date to the time of the call. To correct the price or
+    date afterwards use portfolio_journal_update_trade, and to delete the trade use
+    portfolio_journal_delete_trade. It does not change portfolio holdings and sends no
+    order: to record the sale of a holding use portfolio_remove_position.
 
     Returns the trade with `exit_price`, `exit_date`, `pnl`, and `trade_status`
     "closed". An unknown ID, or a trade that is already closed, returns an error and
@@ -161,6 +169,104 @@ async def portfolio_journal_close_trade(
         return {"status": "error", "error": str(exc)}
 
 
+async def portfolio_journal_update_trade(
+    entry_id: int,
+    symbol: str | None = None,
+    side: _Side | None = None,
+    entry_price: float | None = None,
+    shares: float | None = None,
+    entry_date: str | None = None,
+    exit_price: float | None = None,
+    exit_date: str | None = None,
+    rationale: str | None = None,
+    tags: list[str] | None = None,
+    notes: str | None = None,
+) -> dict[str, Any]:
+    """Correct a mistake in one journal trade, open or closed.
+
+    Use this when a saved detail is wrong. To record an exit use
+    portfolio_journal_close_trade. To remove a trade that should not be there use
+    portfolio_journal_delete_trade.
+
+    Only the fields given change. Each one replaces the saved value, which is not
+    kept, so to add to the notes or tags send the old ones too. For a closed trade,
+    `pnl` is recalculated and the statistics in portfolio_get_strategy_performance are
+    updated for its old and new tags. It cannot reopen a closed trade, and an open one
+    cannot get an exit price or date here. Portfolio holdings are not changed.
+
+    Returns the whole trade as saved. `trade_status` is "open" or "closed"; `status`
+    is only the result of this call. An unknown ID, an invalid value, or no field to
+    change returns an error and changes nothing. Writes only to the local database.
+
+    Args:
+        entry_id: ID of the trade, from portfolio_journal_list_trades.
+        symbol: Corrected symbol, for example AAPL. Saved in upper case, without
+            spaces around it. Default: no change.
+        side: "long" or "short". Upper or lower case both work. Default: no change.
+        entry_price: Corrected price per share at entry, above 0. Default: no change.
+        shares: Corrected number of shares, above 0. Default: no change.
+        entry_date: Corrected entry date, as an ISO 8601 date or datetime, for example
+            2026-03-15 or 2026-03-15T14:30:00Z. Without a time zone it is read as UTC,
+            and without a time as midnight. Default: no change.
+        exit_price: Corrected price per share at exit, above 0. Only for a closed
+            trade. Default: no change.
+        exit_date: Corrected exit date, in the same form as `entry_date` and not
+            before it. Only for a closed trade. Default: no change.
+        rationale: New reason for the trade. An empty text clears it. Default: no
+            change.
+        tags: The full new list of strategy labels. An empty list removes them all.
+            Default: no change.
+        notes: New notes. An empty text clears them. Default: no change.
+    """
+    try:
+        _check_date("entry_date", entry_date)
+        _check_date("exit_date", exit_date)
+        journal_service = _require_journal_service()
+        entry = await journal_service.update_trade(
+            entry_id,
+            symbol=symbol,
+            side=side,
+            entry_price=_decimal(entry_price),
+            shares=_decimal(shares),
+            entry_date=entry_date,
+            exit_price=_decimal(exit_price),
+            exit_date=exit_date,
+            rationale=rationale,
+            tags=tags,
+            notes=notes,
+        )
+        return _trade_payload(entry)
+    except Exception as exc:
+        return {"status": "error", "error": str(exc)}
+
+
+async def portfolio_journal_delete_trade(entry_id: int) -> dict[str, Any]:
+    """Delete one trade from the trade journal.
+
+    Use this for a trade that was logged twice or by mistake. To fix a wrong detail
+    use portfolio_journal_update_trade, and to record an exit use
+    portfolio_journal_close_trade. There is no undo: show the user the trade with
+    portfolio_journal_review, and delete it only after they agree.
+
+    Deleting a closed trade also takes it out of the statistics in
+    portfolio_get_strategy_performance, for each of its tags. Portfolio holdings are
+    not changed: to remove one use portfolio_remove_position.
+
+    Returns the deleted trade with all its fields. `trade_status` is "open" or
+    "closed"; `status` is only the result of this call. An unknown ID returns an error
+    and deletes nothing. A new trade can get the ID of a deleted one, so look the ID
+    up again before using it. Changes only the local database.
+
+    Args:
+        entry_id: ID of the trade to delete, from portfolio_journal_list_trades.
+    """
+    try:
+        journal_service = _require_journal_service()
+        return _trade_payload(await journal_service.delete_trade(entry_id))
+    except Exception as exc:
+        return {"status": "error", "error": str(exc)}
+
+
 async def portfolio_journal_list_trades(
     symbol: str | None = None,
     status: _TradeStatus | None = None,
@@ -169,10 +275,10 @@ async def portfolio_journal_list_trades(
 ) -> dict[str, Any]:
     """List trades from the trade journal, newest entry date first.
 
-    Use this to look through past trades or to find the `id` that
-    portfolio_journal_close_trade and portfolio_journal_review need. For win and loss
-    counts and expectancy by strategy use portfolio_get_strategy_performance. For
-    shares held now use portfolio_get_my_portfolio: the journal is a separate record.
+    Use this to look through past trades or to find the `id` needed to review, close,
+    correct, or delete one. For win and loss counts and expectancy by strategy use
+    portfolio_get_strategy_performance. For shares held now use
+    portfolio_get_my_portfolio: the journal is a separate record.
 
     Returns `trades` and `count`, the number returned, which `limit` can cut short.
     Each trade has its id, symbol, side, entry and exit price, shares, entry and exit
@@ -255,8 +361,9 @@ async def portfolio_get_strategy_performance(
     no losing trades. With `compare`, returns `strategies`, each with these fields and
     a `rank`, highest expectancy first.
 
-    Statistics are saved when portfolio_journal_close_trade closes a tagged trade. A
-    tag with no closed trades returns `found` false. Reads only the local database.
+    Statistics are saved when a tagged trade is closed, and updated when a closed one
+    is corrected or deleted. A tag with no closed trades returns `found` false. Reads
+    only the local database.
 
     Args:
         strategy_tag: Tag to report on, matched exactly, including upper and lower

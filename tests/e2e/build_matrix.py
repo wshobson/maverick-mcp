@@ -424,7 +424,7 @@ def build(args: argparse.Namespace) -> dict[str, Any]:
     }
     baseline_complete = (
         bool(cells)
-        and len(names) == 61
+        and len(names) == 64
         and status_counts.get("pass") == len(cells)
         and reconciliation["inventories_match"]
         and not reconciliation["readme_only"]

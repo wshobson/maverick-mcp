@@ -19,8 +19,10 @@ from maverick.portfolio.tools_journal import (
     portfolio_get_strategy_performance,
     portfolio_journal_add_trade,
     portfolio_journal_close_trade,
+    portfolio_journal_delete_trade,
     portfolio_journal_list_trades,
     portfolio_journal_review,
+    portfolio_journal_update_trade,
 )
 from maverick.portfolio.tools_risk import (
     portfolio_check_position_risk,
@@ -35,6 +37,7 @@ from maverick.portfolio.tools_watchlist import (
     portfolio_watchlist_add,
     portfolio_watchlist_brief,
     portfolio_watchlist_create,
+    portfolio_watchlist_delete,
     portfolio_watchlist_list,
     portfolio_watchlist_remove,
 )
@@ -59,11 +62,9 @@ _REMOVE_ANNOTATIONS = {
     "idempotent_hint": False,
     "open_world_hint": False,
 }
-_CLEAR_ANNOTATIONS = {**_REMOVE_ANNOTATIONS, "idempotent_hint": True}
-# A watchlist remove deletes every matching row in one call, so repeat calls
-# for the same (watchlist_id, symbol) are a no-op after the first --
-# idempotent, unlike partial-shares `portfolio_remove_position`.
-_WATCHLIST_REMOVE_ANNOTATIONS = {**_REMOVE_ANNOTATIONS, "idempotent_hint": True}
+# A second identical call changes nothing more: the rows are gone, or already
+# have the new values. Unlike partial-shares `portfolio_remove_position`.
+_REPEATABLE_ANNOTATIONS = {**_REMOVE_ANNOTATIONS, "idempotent_hint": True}
 
 _service: PortfolioService | None = None
 
@@ -180,12 +181,15 @@ async def portfolio_get_my_portfolio(
             "default". It is not a login.
         portfolio_name: Portfolio name, matched exactly, including upper and lower
             case. Default "My Portfolio". A name with no saved positions returns
-            success and an empty list.
+            success, an empty list, and `saved_portfolios`: the names of this user's
+            portfolios that do have positions.
     """
     try:
         service = _require_service()
         snapshot = await service.get_portfolio(user_id, portfolio_name)
         payload = snapshot.model_dump(mode="json")
+        if not snapshot.positions:
+            payload["saved_portfolios"] = await service.list_portfolio_names(user_id)
         payload["status"] = "success"
         return payload
     except Exception as exc:
@@ -326,21 +330,32 @@ _WRITE_TOOLS = (
         _IMPORT_ANNOTATIONS,
     ),
     (portfolio_remove_position, "Remove shares or a position", _REMOVE_ANNOTATIONS),
-    (portfolio_clear_portfolio, "Delete all positions", _CLEAR_ANNOTATIONS),
+    (portfolio_clear_portfolio, "Delete all positions", _REPEATABLE_ANNOTATIONS),
     (portfolio_watchlist_create, "Create a watchlist", _LOCAL_ADD_ANNOTATIONS),
     (portfolio_watchlist_add, "Add a symbol to a watchlist", _LOCAL_ADD_ANNOTATIONS),
     (
         portfolio_watchlist_remove,
         "Remove a symbol from a watchlist",
-        _WATCHLIST_REMOVE_ANNOTATIONS,
+        _REPEATABLE_ANNOTATIONS,
     ),
+    (portfolio_watchlist_delete, "Delete a watchlist", _REPEATABLE_ANNOTATIONS),
     (portfolio_journal_add_trade, "Log a journal trade", _LOCAL_ADD_ANNOTATIONS),
     (portfolio_journal_close_trade, "Close a journal trade", _LOCAL_ADD_ANNOTATIONS),
+    (
+        portfolio_journal_update_trade,
+        "Correct a journal trade",
+        _REPEATABLE_ANNOTATIONS,
+    ),
+    (
+        portfolio_journal_delete_trade,
+        "Delete a journal trade",
+        _REPEATABLE_ANNOTATIONS,
+    ),
 )
 
 
 def register(mcp: FastMCP) -> None:
-    """Register all twenty-two portfolio tools plus the `portfolio://my-holdings`
+    """Register all twenty-five portfolio tools plus the `portfolio://my-holdings`
     resource on `mcp`, with honest annotations."""
     for fn, title in _ONLINE_READ_TOOLS:
         mcp.tool(name=fn.__name__, title=title, annotations=_ONLINE_READ_ANNOTATIONS)(

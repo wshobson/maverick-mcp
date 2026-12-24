@@ -56,8 +56,9 @@ async def portfolio_watchlist_create(
 
     Returns the new watchlist's `id`, `name`, and `description`. Pass the `id` to
     portfolio_watchlist_add to put symbols on it. A name already in use returns an
-    error and creates nothing. No tool can rename or delete a watchlist, so confirm
-    the name first. It is saved in the local database.
+    error and creates nothing. No tool can rename a watchlist, so confirm the name
+    first. To delete one use portfolio_watchlist_delete. It is saved in the local
+    database.
 
     Args:
         name: Name of the watchlist. Must be unique and not blank. Upper and lower
@@ -114,8 +115,8 @@ async def portfolio_watchlist_remove(watchlist_id: int, symbol: str) -> dict[str
 
     All of the symbol's entries on that list are deleted with their notes and added
     dates, and cannot be restored. Other watchlists and portfolio holdings are not
-    changed. To remove shares from a portfolio use portfolio_remove_position. No tool
-    deletes a whole watchlist.
+    changed. To delete the whole watchlist use portfolio_watchlist_delete. To remove
+    shares from a portfolio use portfolio_remove_position.
 
     Returns `watchlist_id`, `symbol`, and `removed`. `removed` is false when the
     symbol was not on the list, which is not an error. An unknown `watchlist_id`
@@ -129,6 +130,35 @@ async def portfolio_watchlist_remove(watchlist_id: int, symbol: str) -> dict[str
     try:
         service = _require_service()
         result = await service.remove_watchlist_item(watchlist_id, symbol)
+        payload = result.model_dump(mode="json")
+        payload["status"] = "success"
+        return payload
+    except Exception as exc:
+        return {"status": "error", "error": str(exc)}
+
+
+async def portfolio_watchlist_delete(watchlist_id: int) -> dict[str, Any]:
+    """Delete one watchlist and every symbol on it.
+
+    Use this when the user no longer wants the list. To take one symbol off a list use
+    portfolio_watchlist_remove. There is no undo, and the notes on its symbols are
+    lost: show the user the list with portfolio_watchlist_brief, and delete it only
+    after they agree.
+
+    Returns `watchlist_id`, `name`, and `symbols_removed`, the number of entries
+    deleted, where a symbol added twice counts twice. An unknown ID returns an error
+    and deletes nothing. A new watchlist can get the ID of a deleted one, so look the
+    ID up again before using it.
+
+    Other watchlists, portfolio holdings, and the trade journal are not changed.
+    Changes only the local database.
+
+    Args:
+        watchlist_id: ID of the watchlist to delete, from portfolio_watchlist_list.
+    """
+    try:
+        service = _require_service()
+        result = await service.delete_watchlist(watchlist_id)
         payload = result.model_dump(mode="json")
         payload["status"] = "success"
         return payload

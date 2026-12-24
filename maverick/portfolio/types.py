@@ -263,6 +263,15 @@ class WatchlistRemoveResult(BaseModel):
     removed: bool
 
 
+class WatchlistDeleteResult(BaseModel):
+    """A deleted watchlist. `symbols_removed` counts its rows, so a symbol
+    that was added twice counts twice."""
+
+    watchlist_id: int
+    name: str
+    symbols_removed: int
+
+
 class WatchlistBriefItem(BaseModel):
     """One symbol's entry in a watchlist intelligence brief. Legacy's
     `signals_active`/`has_upcoming_catalyst` fields are dropped: both read
@@ -315,9 +324,9 @@ class JournalTradeReview(JournalEntryPayload):
 
 class StrategyPerformancePayload(BaseModel):
     """Aggregated performance for a strategy tag (`strategy_performance`
-    table), persisted and only recomputed when a tagged trade closes --
-    reading this before any trade with the tag has closed returns nothing
-    (the service layer reports `found: False`), matching legacy exactly.
+    table), persisted and recomputed when a tagged trade closes, or when a
+    closed one is corrected or deleted. A tag without closed trades has no
+    row (the service layer reports `found: False`).
 
     `profit_factor` is None when the tag has no losing trades: there is no
     loss to divide by."""

@@ -23,6 +23,7 @@ from maverick.portfolio import watchlist
 from maverick.portfolio.types import (
     WatchlistBrief,
     WatchlistBriefItem,
+    WatchlistDeleteResult,
     WatchlistItemPayload,
     WatchlistPayload,
     WatchlistRemoveResult,
@@ -79,8 +80,10 @@ async def add_item(
     await _ensure_watchlist_schema(engine)
 
     def _write() -> WatchlistItemPayload:
-        with session_scope(session_factory) as session:
-            if not watchlist.watchlist_exists(session, watchlist_id):
+        # An item saved just after its list was deleted could not be removed, and
+        # SQLite reuses the ID, so it would turn up on the next list.
+        with session_scope(session_factory, sqlite_immediate=True) as session:
+            if watchlist.lock_watchlist(session, watchlist_id) is None:
                 raise ValueError(f"Watchlist {watchlist_id} not found")
             return watchlist.add_item(session, watchlist_id, symbol, notes)
 
@@ -105,6 +108,21 @@ async def remove_item(
     return WatchlistRemoveResult(
         watchlist_id=watchlist_id, symbol=symbol.strip().upper(), removed=removed
     )
+
+
+async def delete_watchlist(
+    engine: Engine, session_factory: sessionmaker[Session], watchlist_id: int
+) -> WatchlistDeleteResult:
+    await _ensure_watchlist_schema(engine)
+
+    def _write() -> WatchlistDeleteResult:
+        with session_scope(session_factory, sqlite_immediate=True) as session:
+            deleted = watchlist.delete_watchlist(session, watchlist_id)
+            if deleted is None:
+                raise ValueError(f"Watchlist {watchlist_id} not found")
+            return deleted
+
+    return await asyncio.to_thread(_write)
 
 
 async def _fetch_quote_prices(
@@ -205,6 +223,9 @@ class WatchlistServiceMixin:
         return await remove_item(
             self._engine, self._session_factory, watchlist_id, symbol
         )
+
+    async def delete_watchlist(self, watchlist_id: int) -> WatchlistDeleteResult:
+        return await delete_watchlist(self._engine, self._session_factory, watchlist_id)
 
     async def watchlist_brief(self, watchlist_id: int) -> WatchlistBrief:
         return await brief(

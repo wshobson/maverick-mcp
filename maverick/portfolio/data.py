@@ -98,6 +98,21 @@ def find_portfolio_id(session: Session, user_id: str, name: str) -> uuid.UUID | 
     ).scalar_one_or_none()
 
 
+def read_portfolio_names(session: Session, user_id: str) -> list[str]:
+    """Names of the user's portfolios that hold a position, in name order. An
+    empty one is left out: its row can be left over from a mistyped name."""
+    return list(
+        session.execute(
+            select(PF_PORTFOLIOS.c.name)
+            .where(
+                PF_PORTFOLIOS.c.user_id == user_id,
+                PF_PORTFOLIOS.c.id.in_(select(PF_POSITIONS.c.portfolio_id)),
+            )
+            .order_by(PF_PORTFOLIOS.c.name)
+        ).scalars()
+    )
+
+
 def get_or_create_portfolio(session: Session, user_id: str, name: str) -> uuid.UUID:
     """Return the ``pf_portfolios`` row id for ``(user_id, name)``, creating it if absent.
 

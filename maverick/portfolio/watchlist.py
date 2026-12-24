@@ -53,6 +53,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from maverick.portfolio.types import (
+    WatchlistDeleteResult,
     WatchlistItemPayload,
     WatchlistPayload,
     clean_symbol,
@@ -209,6 +210,27 @@ def remove_item(session: Session, watchlist_id: int, symbol: str) -> bool:
     return result.rowcount > 0
 
 
+def delete_watchlist(
+    session: Session, watchlist_id: int
+) -> WatchlistDeleteResult | None:
+    """Delete a watchlist and its items. Returns None for an unknown ID."""
+    name = lock_watchlist(session, watchlist_id)
+    if name is None:
+        return None
+    items = cast(
+        CursorResult,
+        session.execute(
+            delete(WATCHLIST_ITEMS).where(
+                WATCHLIST_ITEMS.c.watchlist_id == watchlist_id
+            )
+        ),
+    )
+    session.execute(delete(WATCHLISTS).where(WATCHLISTS.c.id == watchlist_id))
+    return WatchlistDeleteResult(
+        watchlist_id=watchlist_id, name=name, symbols_removed=items.rowcount
+    )
+
+
 def _row_to_item(row) -> WatchlistItemPayload:  # noqa: ANN001
     return WatchlistItemPayload(
         id=row.id,
@@ -238,6 +260,19 @@ def list_watchlists(session: Session) -> list[WatchlistPayload]:
         WatchlistPayload(id=row.id, name=row.name, description=row.description)
         for row in rows
     ]
+
+
+def lock_watchlist(session: Session, watchlist_id: int) -> str | None:
+    """Lock a watchlist until commit or rollback, so that no item can be added
+    while the list is deleted. Returns its name, or None for an unknown ID.
+
+    SQLite ignores FOR UPDATE and relies on session_scope(sqlite_immediate=True).
+    """
+    return session.execute(
+        select(WATCHLISTS.c.name)
+        .where(WATCHLISTS.c.id == watchlist_id)
+        .with_for_update()
+    ).scalar_one_or_none()
 
 
 def watchlist_exists(session: Session, watchlist_id: int) -> bool:

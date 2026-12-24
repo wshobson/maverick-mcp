@@ -215,9 +215,12 @@ which universe was used and how many symbols came from each source. See the
 | `portfolio_watchlist_create` | Create a named watchlist (mutates). |
 | `portfolio_watchlist_add` | Add a ticker to a watchlist (mutates). |
 | `portfolio_watchlist_remove` | Remove a ticker from a watchlist (mutates). |
+| `portfolio_watchlist_delete` | Delete a watchlist and every symbol on it (mutates). |
 | `portfolio_watchlist_brief` | Prices, notes, and days on the list for the symbols on a watchlist. |
 | `portfolio_journal_add_trade` | Log a new open trade; optional ISO `entry_date` records a past trade (mutates). |
 | `portfolio_journal_close_trade` | Close an open trade; profit or loss calculated automatically (mutates). |
+| `portfolio_journal_update_trade` | Correct a logged trade; profit and strategy statistics are recalculated (mutates). |
+| `portfolio_journal_delete_trade` | Delete a logged trade and take it out of the strategy statistics (mutates). |
 | `portfolio_journal_list_trades` | List journal trades, optionally filtered. |
 | `portfolio_journal_review` | Full detail for a single journal trade. |
 | `portfolio_get_strategy_performance` | Strategy performance analytics, with optional comparison. |
