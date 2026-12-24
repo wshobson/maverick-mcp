@@ -54,10 +54,14 @@ async def backtesting_run_ml_strategy_backtest(
         strategy_type: "ml_predictor" trades a random forest's forecast of 5-day
             moves above 2 percent. "regime_aware" switches between three SMA
             crossovers by market regime, the fastest in the weakest regime. Its
-            averages start again at each switch, so it often makes no trades. "ensemble" trades when a 10/20-day and a
-            5/15-day SMA crossover agree. "adaptive" (or "online_learning")
-            trades a 10/20-day SMA crossover and changes both lengths every 10 days
-            toward what scored better over the last 50. Default "ml_predictor".
+            averages start again at each switch, so it often makes no trades.
+            "ensemble" is a weighted vote of a 10/20-day and a 5/15-day SMA
+            crossover. It trades on a signal with more than half of the weight.
+            Weights start equal, so both must agree. From day 60 of the test they
+            follow recent Sharpe ratios, and the better one can then decide alone.
+            "adaptive" (or "online_learning") trades a 10/20-day SMA crossover and
+            changes both lengths every 10 days toward what scored better over the
+            last 50. Default "ml_predictor".
         start_date: First day of prices as YYYY-MM-DD. Default: 730 days before
             end_date.
         end_date: Last day of prices as YYYY-MM-DD. Default: today.

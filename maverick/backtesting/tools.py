@@ -177,8 +177,14 @@ async def backtesting_optimize_strategy(
     `best_metric_value`, and `top_results`, where each row has the parameters, the
     chosen metric, total return, max drawdown, and number of trades. Returns and
     drawdowns are fractions, and drawdowns are zero or negative. Combinations that
-    never traded rank after all that did, so a best row with `total_trades` 0 means
-    that nothing traded.
+    never traded rank last, so a best row with `total_trades` 0 means that nothing
+    traded.
+
+    "profit_factor" is gains divided by losses, so it can be null. Each row then has
+    a `profit_factor_status`, and `best_metric_status` repeats that of the best row:
+    "no_losses" (gains only, ranked first, ties not sorted), "finite" (a normal
+    number), "no_realized_pnl" (all trades broke even), or "no_trades". For other
+    metrics `best_metric_status` is null.
 
     The best values fit the period tested and may fail on other dates. Check them
     with backtesting_walk_forward_analysis, and get the trades and equity curve
