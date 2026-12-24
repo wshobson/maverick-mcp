@@ -65,9 +65,11 @@ USER maverick
 
 EXPOSE 8000
 
-# No HEALTHCHECK: the new server exposes no HTTP /health endpoint (it is an
-# MCP server, not a REST API). Container orchestrators should instead use
-# process liveness or an MCP-aware probe.
+# /health answers 503 when the database cannot be reached. The image has no
+# curl. A container started with another port or with --transport stdio needs
+# its own check, or --no-healthcheck.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
+    CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)"]
 
 # Start MCP server (streamable HTTP transport for container deployment)
 CMD ["python", "-m", "maverick.server", "--transport", "http", "--host", "0.0.0.0", "--port", "8000"]

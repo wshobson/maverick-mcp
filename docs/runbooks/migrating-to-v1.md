@@ -123,8 +123,9 @@ for the full rationale on each):
   persistent alerting needs a long-running daemon, which this server is
   not.
 - Health/system monitoring tools and resources (8 tools + 3 resources) --
-  there is no HTTP `/health` endpoint or ops dashboard surface; "did it
-  register tools" is the health check for a personal server.
+  there is no ops dashboard surface. Since v1.3.0 the HTTP transport has one
+  `/health` endpoint for container checks. Over STDIO, "did it register tools"
+  is the health check for a personal server.
 - Introspection tools (`discover_capabilities`, `list_all_strategies`,
   `get_strategy_help`) -- native MCP tool discovery plus
   `backtesting_list_strategies` cover this.

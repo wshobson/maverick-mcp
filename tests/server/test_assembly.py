@@ -13,6 +13,8 @@ each domain's own probe function directly (mirrors
 anything.
 """
 
+import re
+
 import pytest
 from fastmcp import Client
 
@@ -231,3 +233,16 @@ async def test_tool_annotations_serialize_camel_case_on_the_wire():
     assert tool.annotations.read_only_hint is True
     wire = tool.annotations.model_dump(by_alias=True, exclude_none=True)
     assert wire["readOnlyHint"] is True
+
+
+async def test_instructions_name_only_real_tools():
+    async with Client(build_server()) as client:
+        names = {tool.name for tool in await client.list_tools()}
+        instructions = client.instructions
+
+    assert "never places orders" in instructions
+    words = set(re.findall(r"\b[a-z]+(?:_[a-z]+)*_?(?=\W)", instructions))
+    mentioned = {word for word in words if "_" in word}
+    assert mentioned
+    for word in mentioned:
+        assert any(name.startswith(word) for name in names), word

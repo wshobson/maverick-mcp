@@ -43,6 +43,9 @@ make dev     # Streamable HTTP on http://localhost:8003/mcp
 make dev-stdio   # STDIO on this terminal
 ```
 
+To check that the server is up, open `http://localhost:8003/health`. It answers
+`{"status": "ok", ...}`, or status 503 when the database cannot be reached.
+
 The HTTP transport binds `127.0.0.1` by default, so it is reachable only from
 this machine. To expose it on your LAN:
 

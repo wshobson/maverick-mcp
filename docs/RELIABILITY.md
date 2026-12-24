@@ -33,10 +33,11 @@ predates them.
   log-and-swallow behavior, made for a personal-use local server where a
   crash on startup is easier to diagnose than a quietly incomplete tool
   list).
-- No HTTP `/health` endpoint exists. This is an MCP server, not a REST API;
-  "did it register tools" (i.e. the client sees the expected tool list) is
-  the health check for a personal-use server. Container orchestrators
-  should use process liveness or an MCP-aware probe instead.
+- `GET /health` on the HTTP transport answers 200 with the version, or 503
+  when the database cannot be reached. It does not check Yahoo or Redis: the
+  server still works from stored data without them. The Docker image's
+  `HEALTHCHECK` calls it. Over STDIO, the health check is whether the client
+  sees the expected tool list.
 - No persistent alerting or scheduled background jobs (the legacy signal
   engine did not port; see `docs/runbooks/migrating-to-v1.md`). A stdio- or
   request-scoped MCP server has no long-running daemon to host one.

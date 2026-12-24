@@ -254,7 +254,7 @@ async def session_checks(checks: Checks, client: RecordedClient, state: Path) ->
                 client,
                 f"prompt-missing-{prompt.name}",
                 "get_prompt",
-                error_code=types.INTERNAL_ERROR,
+                error_code=types.INVALID_PARAMS,
                 error_text="Missing required arguments",
                 name=prompt.name,
                 arguments={},
