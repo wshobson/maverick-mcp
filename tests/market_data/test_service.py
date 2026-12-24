@@ -2,6 +2,7 @@
 
 import json
 import math
+import sqlite3
 from datetime import date, timedelta
 
 import pandas as pd
@@ -620,6 +621,38 @@ async def test_get_movers_unknown_kind_raises_value_error(tmp_path):
 # ---------------------------------------------------------------------------
 # clear_cache
 # ---------------------------------------------------------------------------
+
+
+async def test_clear_cache_reports_a_store_that_could_not_be_cleared(
+    tmp_path, monkeypatch
+):
+    """The old quote would come back from that store, so this is no success."""
+    cache = _cache(tmp_path)
+    service = MarketDataService(
+        _engine(tmp_path), cache, YFinanceFetcher(), MoverFetcher()
+    )
+    await cache.set(generate_cache_key("md_quote", symbol="AAPL"), {"price": 1})
+
+    async def _locked(*args):
+        raise sqlite3.OperationalError("database is locked")
+
+    for name in ("delete", "delete_pattern"):
+        monkeypatch.setattr(cache._tiers[-1], name, _locked)
+
+    with pytest.raises(sqlite3.OperationalError):
+        await service.clear_cache("AAPL")
+
+
+async def test_clear_cache_takes_a_wildcard_as_a_plain_character(tmp_path):
+    cache = _cache(tmp_path)
+    service = MarketDataService(
+        _engine(tmp_path), cache, YFinanceFetcher(), MoverFetcher()
+    )
+    await cache.set(generate_cache_key("md_quote", symbol="AAPL"), {"price": 1})
+
+    assert await service.clear_cache("*") == 0
+    assert await service.clear_cache("AAP?") == 0
+    assert await service.clear_cache("AAPL") == 1
 
 
 async def test_clear_cache_with_ticker_removes_only_that_symbols_quote(tmp_path):

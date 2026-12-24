@@ -1,6 +1,7 @@
 """Market data business logic. Fourth layer: imports data, fetchers, config, and types."""
 
 import asyncio
+import glob
 import math
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
@@ -468,8 +469,10 @@ class MarketDataService(OptionsMixin):
         overview cache when `symbol` is `None`. Returns the number of cache
         entries removed."""
         if symbol is not None:
+            # `delete` would hide a store that failed, which could then bring the
+            # old quote back.
             key = generate_cache_key("md_quote", symbol=symbol.upper())
-            return int(await self._cache.delete(key))
+            return await self._cache.delete_pattern(glob.escape(key))
 
         quote_pattern = generate_cache_key("md_quote", symbol="*")
         quote_count = await self._cache.delete_pattern(quote_pattern)
