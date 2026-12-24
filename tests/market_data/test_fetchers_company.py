@@ -75,6 +75,8 @@ def _chain_frame(rows) -> pd.DataFrame:
 class _FakeTicker:
     """The attributes `fetchers_company` reads, shaped as yfinance returns them."""
 
+    _data = None
+
     requested: list[str] = []
     options = ("2026-12-24", "2027-01-08")
     calendar = {
@@ -624,6 +626,46 @@ async def test_no_data_for_a_symbol_is_empty_not_an_error(yahoo, company, read):
     yahoo.respond = respond
 
     assert not await _READS[read](company)
+
+
+_QUOTE = '{"quoteResponse": {"result": [{"symbol": "AAPL", "currentPrice": 1}]}}'
+
+
+@pytest.mark.parametrize(
+    ("read", "failing"),
+    [
+        (_READS["options"], "/options/"),
+        (_READS["earnings"], "calendar/earnings"),
+        (lambda c: c.info("AAPL"), "quoteSummary"),
+    ],
+    ids=["options", "earnings", "info"],
+)
+async def test_an_error_with_a_readable_body_is_raised(yahoo, company, read, failing):
+    """yfinance parses these responses without checking their status, or drops
+    the failed half, so an outage would be stored as missing data."""
+
+    def respond(url):
+        if failing in url:
+            return _Response(503, '{"finance": {"error": "try later"}}')
+        if "quoteSummary" in url:
+            return _Response(404, '{"quoteSummary": {"result": null}}')
+        return _Response(200, _QUOTE)
+
+    yahoo.respond = respond
+
+    with pytest.raises(HTTPError):
+        await read(company)
+
+
+async def test_info_without_a_company_summary_still_has_the_quote(yahoo, company):
+    def respond(url):
+        if "quoteSummary" in url:
+            return _Response(404, '{"quoteSummary": {"result": null}}')
+        return _Response(200, _QUOTE)
+
+    yahoo.respond = respond
+
+    assert (await company.info("AAPL"))["currentPrice"] == 1
 
 
 async def test_each_read_asks_yahoo_again(yahoo, company):

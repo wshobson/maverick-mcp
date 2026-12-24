@@ -76,9 +76,13 @@ def _chain(expiration="2027-01-08", **changes):
 class StubCompany(CompanyFetcher):
     """Stands in for `CompanyFetcher`: canned data, and a record of each call."""
 
-    def __init__(self, **data):
+    def __init__(self, yf, **data):
+        self.yf = yf
         self.data = data
         self.calls: list[tuple] = []
+
+    async def info(self, symbol):
+        return await self.yf.info(symbol)
 
     async def _reply(self, name, *args):
         self.calls.append((name, *args))
@@ -118,13 +122,14 @@ def make(tmp_path):
                 raise found
             return found
 
-        company = StubCompany(**data)
+        yf = YFinanceFetcher(info_fn=info_fn)
+        company = StubCompany(yf, **data)
         service = MarketDataService(
             create_engine_from_settings(
                 DatabaseSettings(url=f"sqlite:///{tmp_path}/c.db", use_pooling=True)
             ),
             Cache(settings=CacheSettings(sqlite_path=str(tmp_path / "cache.db"))),
-            YFinanceFetcher(info_fn=info_fn),
+            yf,
             MoverFetcher(),
             settings=MarketDataSettings(),
             clock=clock,
@@ -242,6 +247,16 @@ async def test_option_with_no_bid_but_an_ask_keeps_its_volatility(make):
     chain = await service.get_options_chain("AAPL")
 
     assert chain.calls[0].implied_volatility_percent == 25
+
+
+async def test_time_to_expiry_is_exact_across_a_clock_change(make):
+    """Clocks go forward on 2027-03-14, so this week is an hour short."""
+    now = datetime(2027, 3, 12, 15, tzinfo=UTC)  # 10:00 in New York
+    service, _ = make(clock=lambda: now, options=_chain(expiration="2027-03-19"))
+
+    chain = await service.get_options_chain("AAPL")
+
+    assert chain.greeks_inputs.years_to_expiry == round(173 / 24 / 365, 6)
 
 
 async def test_options_expiring_today_have_null_greeks(make):

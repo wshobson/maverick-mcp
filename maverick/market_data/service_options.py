@@ -2,7 +2,7 @@
 stay under the package's 500-line file-size cap.
 """
 
-from datetime import date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 
 from maverick.market_data.fetchers import info_price
@@ -163,7 +163,10 @@ class OptionsMixin(CompanyDataMixin):
         price = underlying["price"]
         rate, rate_source = await self._risk_free_rate()
         expires = date.fromisoformat(raw["expiration"])
-        left = datetime.combine(expires, _OPTIONS_CLOSE, NEW_YORK) - now
+        # Both in UTC: within one time zone, Python subtracts wall-clock times and
+        # is an hour off across a daylight saving change.
+        close = datetime.combine(expires, _OPTIONS_CLOSE, NEW_YORK)
+        left = close.astimezone(UTC) - now.astimezone(UTC)
         expired = expires <= now.date()
         inputs = GreeksInputs(
             underlying_price=price,

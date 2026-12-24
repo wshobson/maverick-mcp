@@ -191,11 +191,12 @@ class YFinanceFetcher:
     async def large_caps(self, limit: int) -> list[str]:
         return await self.call(self._large_caps_fn, limit)
 
-    async def info(self, symbol: str) -> dict[str, Any]:
-        info = await self.call(self._info_fn, symbol)
+    async def info(self, symbol: str, info_fn: InfoFn | None = None) -> dict[str, Any]:
+        read = info_fn or self._info_fn
+        info = await self.call(read, symbol)
         alias = _class_share_alias(symbol)
         if alias is not None and info_price(info) is None:
-            retried = await self.call(self._info_fn, alias)
+            retried = await self.call(read, alias)
             if info_price(retried) is not None:
                 return retried
         return info

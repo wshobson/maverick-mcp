@@ -70,17 +70,18 @@ def connect(tmp_path, monkeypatch):
 
     def build(live: bool = False, **data) -> FastMCP:
         info_fn = None if live else lambda symbol: INFO.get(symbol, {})
+        yf = YFinanceFetcher(info_fn=info_fn)
         tools.configure(
             MarketDataService(
                 create_engine_from_settings(
                     DatabaseSettings(url=f"sqlite:///{tmp_path}/t.db", use_pooling=True)
                 ),
                 Cache(settings=CacheSettings(sqlite_path=str(tmp_path / "cache.db"))),
-                YFinanceFetcher(info_fn=info_fn),
+                yf,
                 MoverFetcher(),
                 settings=MarketDataSettings(),
                 clock=None if live else lambda: NOW,
-                company=None if live else StubCompany(**data),
+                company=None if live else StubCompany(yf, **data),
             )
         )
         mcp = FastMCP("test")
