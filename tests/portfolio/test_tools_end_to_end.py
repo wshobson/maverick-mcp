@@ -12,12 +12,14 @@ from unittest.mock import AsyncMock
 import pandas as pd
 import pytest
 from fastmcp import Client, FastMCP
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from maverick.market_data.calendars import default_calendar, trading_days
 from maverick.market_data.data import list_symbols
 from maverick.market_data.service import MarketDataService
 from maverick.portfolio import tools
+from maverick.portfolio.data import PF_PORTFOLIOS
 from maverick.portfolio.service import PortfolioService
 from maverick.portfolio.service_journal import JournalService
 from tests.portfolio.test_service import StubMarketData, _engine, _ohlcv_frame
@@ -270,3 +272,21 @@ async def test_blank_symbols_and_names_are_rejected_without_writing(call, blank)
     assert (await call("watchlist_list"))["count"] == 1
     assert (await call("watchlist_brief", watchlist_id=watchlist))["count"] == 0
     assert (await call("journal_list_trades"))["count"] == 0
+
+
+# -- clearing a portfolio that does not exist -----------------------------
+
+
+async def test_clearing_an_unknown_portfolio_creates_nothing(call, tmp_path):
+    result = await call("clear_portfolio", confirm=True, portfolio_name="Typo")
+    assert result == {"status": "success", "positions_cleared": 0}
+    removed = await call("remove_position", ticker="AAPL", portfolio_name="Typo")
+    assert removed["status"] == "error"
+    with _engine(tmp_path).connect() as connection:
+        assert connection.execute(select(PF_PORTFOLIOS)).all() == []
+
+    await call("add_position", ticker="AAPL", shares=1, purchase_price=10)
+    result = await call("clear_portfolio", confirm=True)
+    assert result == {"status": "success", "positions_cleared": 1}
+    result = await call("clear_portfolio", confirm=True)
+    assert result == {"status": "success", "positions_cleared": 0}

@@ -238,6 +238,9 @@ class PortfolioService(
 
         def _write() -> int:
             with session_scope(self._session_factory, sqlite_immediate=True) as session:
+                # Locking creates a missing portfolio, so look for it first.
+                if find_portfolio_id(session, user_id, portfolio_name) is None:
+                    return 0
                 portfolio_id = lock_portfolio(session, user_id, portfolio_name)
                 return clear_positions(session, portfolio_id)
 

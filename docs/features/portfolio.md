@@ -219,7 +219,7 @@ processes using the same database therefore preserve acknowledged changes.
 The sector lookup happens before the transaction, so a network request does
 not hold a database lock. Failed transactions roll back.
 
-Reading a missing portfolio does not create a portfolio row. A cancelled call
+Reading or clearing a missing portfolio does not create a portfolio row. A cancelled call
 can still commit if its database worker has already started. Read the current
 holdings before retrying a cancelled mutation because its outcome may be
 unknown to the caller.
