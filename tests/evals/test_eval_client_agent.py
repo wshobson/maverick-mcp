@@ -36,5 +36,5 @@ def test_research_tools_are_disallowed() -> None:
 
 def test_nonresearch_tool_allowlist_includes_watchlist_discovery():
     allowed = _list_under("tools")
-    assert len(allowed) == len(set(allowed)) == 57
+    assert len(allowed) == len(set(allowed)) == 58
     assert agent_trace.TOOL_PREFIX + "portfolio_watchlist_list" in allowed

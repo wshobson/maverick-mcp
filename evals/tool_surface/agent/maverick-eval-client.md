@@ -42,6 +42,7 @@ tools:
   - mcp__maverick__portfolio_get_risk_alerts
   - mcp__maverick__portfolio_get_risk_dashboard
   - mcp__maverick__portfolio_get_strategy_performance
+  - mcp__maverick__portfolio_import_positions
   - mcp__maverick__portfolio_journal_add_trade
   - mcp__maverick__portfolio_journal_close_trade
   - mcp__maverick__portfolio_journal_list_trades

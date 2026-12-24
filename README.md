@@ -193,6 +193,7 @@ has no default stock universe. See the [database setup guide](docs/runbooks/data
 | Tool | Description |
 | --- | --- |
 | `portfolio_add_position` | Add/average into a position (mutates). |
+| `portfolio_import_positions` | Import holdings from a broker's CSV text; previews first and saves with `confirm=True` (mutates). |
 | `portfolio_get_my_portfolio` | Portfolio snapshot with P&L using current available quotes. |
 | `portfolio_remove_position` | Remove shares from a position (mutates). |
 | `portfolio_clear_portfolio` | Remove every position; requires `confirm=True` (mutates). |
@@ -215,7 +216,8 @@ has no default stock universe. See the [database setup guide](docs/runbooks/data
 | `portfolio_get_strategy_performance` | Strategy performance analytics, with optional comparison. |
 
 Tools that accept an optional ticker list use your portfolio when it is omitted.
-See [portfolio behavior and precision](docs/features/portfolio.md) for details.
+See [portfolio behavior and precision](docs/features/portfolio.md) for details,
+including [which broker files the import reads](docs/features/portfolio.md#importing-a-broker-csv).
 
 ### Python backtesting (`backtesting` extra)
 

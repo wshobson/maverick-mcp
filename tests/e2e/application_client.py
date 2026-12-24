@@ -105,7 +105,7 @@ async def run(output: Path):
                     "mcpServerStatus/list",
                     {"threadId": thread_id, "serverName": "maverick"},
                 )
-                assert status["data"] and len(status["data"][0]["tools"]) == 60, status
+                assert status["data"] and len(status["data"][0]["tools"]) == 61, status
 
                 async def call(tool, arguments):
                     """Invoke a Maverick tool through the ephemeral Codex session."""
@@ -149,7 +149,7 @@ async def run(output: Path):
                             "implementation": "installed Codex app-server MCP client",
                             "transport": "http",
                             "initialization": initialized,
-                            "discovered_tools": 60,
+                            "discovered_tools": 61,
                             "initial_read": read,
                             "created": created,
                             "verified": verified,
