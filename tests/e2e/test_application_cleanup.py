@@ -20,7 +20,7 @@ def app_process(tmp_path_factory, monkeypatch):
     payloads = [
         {},
         {"thread": {"id": "ephemeral-thread"}},
-        {"data": [{"tools": list(range(53))}]},
+        {"data": [{"tools": list(range(60))}]},
         {"isError": False, "structuredContent": {"status": "success", "count": 0}},
         {"isError": False, "structuredContent": {"status": "success", **watchlist}},
         {

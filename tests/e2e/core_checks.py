@@ -149,6 +149,148 @@ def price_rows(state: Path, symbol: str) -> list[tuple[Any, ...]]:
         ).fetchall()
 
 
+async def company_checks(c: Checks, client: Any, state: Path) -> None:
+    """Verify company data: options, earnings, news, statements, and the rest."""
+    chain = await c.call(
+        client,
+        "options-chain",
+        "market_data_get_options_chain",
+        {"ticker": "AAPL", "max_strikes": 4},
+        expected="Calls and puts at the four nearest strikes, with Greeks",
+        check=lambda p: (
+            [x["strike"] for x in p["calls"]] == [145, 150, 155, 160]
+            and len(p["puts"]) == 4
+            and all(0 < x["delta"] < 1 for x in p["calls"])
+            and all(-1 < x["delta"] < 0 for x in p["puts"])
+            and p["greeks_inputs"]["risk_free_rate_percent"] == 4
+        ),
+    )
+    before = provider_calls(state, "options", "AAPL")
+    await c.call(
+        client,
+        "options-chain-cached",
+        "market_data_get_options_chain",
+        {"ticker": "aapl", "option_type": "calls", "max_strikes": 1},
+        expected="Another view of the same snapshot",
+        check=lambda p: (
+            len(p["calls"]) == 1
+            and p["puts"] == []
+            and p["fetched_at"] == chain["fetched_at"]
+        ),
+    )
+    c.verify(
+        "options-chain-no-provider",
+        "No repeat provider options call",
+        {"before": before, "after": provider_calls(state, "options", "AAPL")},
+        before == provider_calls(state, "options", "AAPL"),
+    )
+    await c.call(
+        client,
+        "options-bad-expiration",
+        "market_data_get_options_chain",
+        {"ticker": "AAPL", "expiration": "2020-01-17"},
+        status="error",
+        expected="The error lists the expirations that exist",
+        check=lambda p: chain["expiration"] in p["error"],
+    )
+    await c.call(
+        client,
+        "options-none-listed",
+        "market_data_get_options_chain",
+        {"ticker": "VOD.L"},
+        status="error",
+        check=lambda p: "no listed options" in p["error"],
+    )
+    await c.call(
+        client,
+        "options-unknown-ticker",
+        "market_data_get_options_chain",
+        {"ticker": "EMPTY"},
+        status="error",
+        check=lambda p: "not a valid ticker" in p["error"],
+    )
+    await c.call(
+        client,
+        "earnings",
+        "market_data_get_earnings",
+        {"ticker": "AAPL"},
+        expected="Next date, one labelled estimate, eight past quarters",
+        check=lambda p: (
+            p["next_report_date"] is not None
+            and p["estimates"][0]["period"] == "current_quarter"
+            and p["estimates"][0]["eps_growth_percent"] == 5
+            and len(p["past_results"]) == 8
+        ),
+    )
+    await c.call(
+        client,
+        "news-limit-clamped",
+        "market_data_get_news",
+        {"ticker": "AAPL", "limit": 1000},
+        expected="At most 25 articles",
+        check=lambda p: (
+            len(p["articles"]) == 25 and p["news_source"] == "yahoo_ticker_news"
+        ),
+    )
+    await c.call(
+        client,
+        "statement-key-rows",
+        "market_data_get_financial_statements",
+        {"ticker": "AAPL"},
+        expected="Key rows only, with the full count",
+        check=lambda p: (
+            list(p["line_items"]) == ["Total Revenue"]
+            and p["line_items_available"] == 2
+            and p["currency"] == "USD"
+        ),
+    )
+    await c.call(
+        client,
+        "statement-every-row",
+        "market_data_get_financial_statements",
+        {"ticker": "AAPL", "all_line_items": True, "limit": 1},
+        expected="Every row, one period",
+        check=lambda p: p["line_items"]["Synthetic Detail"] == [1],
+    )
+    await c.call(
+        client,
+        "statement-bad-kind",
+        "market_data_get_financial_statements",
+        {"ticker": "AAPL", "statement": "equity"},
+        status="error",
+        check=lambda p: "income, balance, cashflow" in p["error"],
+    )
+    await c.call(
+        client,
+        "insider-trades",
+        "market_data_get_insider_trades",
+        {"ticker": "AAPL"},
+        expected="Twenty of sixty rows",
+        check=lambda p: len(p["trades"]) == 20 and p["trades_available"] == 60,
+    )
+    await c.call(
+        client,
+        "sec-filings-by-form",
+        "market_data_get_sec_filings",
+        {"ticker": "AAPL", "form_type": "10-q"},
+        expected="One 10-Q and a link to EDGAR",
+        check=lambda p: (
+            [f["type"] for f in p["filings"]] == ["10-Q"]
+            and "CIK=320193" in p["edgar_url"]
+        ),
+    )
+    await c.call(
+        client,
+        "analyst-ratings",
+        "market_data_get_analyst_ratings",
+        {"ticker": "AAPL"},
+        expected="Targets and counts",
+        check=lambda p: (
+            p["price_targets"]["mean"] == 160 and p["recommendations"][0]["buy"] == 1
+        ),
+    )
+
+
 async def market_checks(c: Checks, client: Any, state: Path) -> None:
     """Verify market-data payloads, calendars, caches, and provider errors."""
     await c.call(
@@ -313,9 +455,18 @@ async def market_checks(c: Checks, client: Any, state: Path) -> None:
         "fundamentals",
         "market_data_get_stock_fundamentals",
         {"ticker": "AAPL"},
-        expected="Mapped company and valuation values",
+        expected="Mapped company, valuation, and dividend values",
         check=lambda p: (
-            p["company"]["sector"] == "Technology" and p["valuation"]["pe_ratio"] == 20
+            p["company"]["sector"] == "Technology"
+            and p["valuation"]["pe_ratio"] == 20
+            and p["dividends"]
+            == {
+                "yield_percent": 0.4,
+                "annual_rate_per_share": 0.6,
+                "annual_rate_currency": "USD",
+                "payout_ratio_percent": 12.0,
+                "ex_dividend_date": "2026-11-12",
+            }
         ),
     )
     await c.call(
@@ -1166,11 +1317,12 @@ async def run(transport: str, evidence_root: Path) -> bool:
             }
             c.verify(
                 "core-tool-count",
-                "38 core tools registered",
+                "45 core tools registered",
                 len(expected_tools),
-                len(expected_tools) == 38,
+                len(expected_tools) == 45,
             )
             await market_checks(c, client, state)
+            await company_checks(c, client, state)
             await screening_technical_checks(c, client)
             await portfolio_checks(c, client, server)
             persisted = await watchlist_journal_checks(c, client)

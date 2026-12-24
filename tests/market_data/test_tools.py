@@ -432,7 +432,7 @@ async def test_clear_market_cache_service_exception_returns_error_payload(
 
 
 # ---------------------------------------------------------------------------
-# register: attaches seven tools with honest annotations
+# register: attaches every tool with honest annotations
 # ---------------------------------------------------------------------------
 
 
@@ -444,10 +444,17 @@ _EXPECTED_TOOL_NAMES = {
     "market_data_get_market_overview",
     "market_data_get_chart_links",
     "market_data_clear_market_cache",
+    "market_data_get_options_chain",
+    "market_data_get_earnings",
+    "market_data_get_news",
+    "market_data_get_financial_statements",
+    "market_data_get_insider_trades",
+    "market_data_get_sec_filings",
+    "market_data_get_analyst_ratings",
 }
 
 
-async def test_register_attaches_seven_tools_with_market_data_prefix(stub_service):
+async def test_register_attaches_every_tool_with_market_data_prefix(stub_service):
     mcp = FastMCP("test")
     tools.register(mcp)
 

@@ -20,6 +20,9 @@ from maverick.market_data.data import (
     reserve_history_generation,
 )
 from maverick.market_data.fetchers import MoverFetcher, YFinanceFetcher, info_price
+from maverick.market_data.fetchers_company import CompanyFetcher
+from maverick.market_data.service_company import dividends_from_info
+from maverick.market_data.service_options import OptionsMixin
 from maverick.market_data.types import (
     PRICE_COLUMNS,
     CompanyInfo,
@@ -142,6 +145,7 @@ def _fundamentals_from_info(symbol: str, info: dict[str, Any]) -> Fundamentals:
             week_52_high=info.get("fiftyTwoWeekHigh"),
             week_52_low=info.get("fiftyTwoWeekLow"),
         ),
+        dividends=dividends_from_info(info),
     )
 
 
@@ -174,7 +178,7 @@ def _index_quote_from_frame(
     )
 
 
-class MarketDataService:
+class MarketDataService(OptionsMixin):
     """Domain service: price history, quotes, fundamentals, and market overview.
 
     Owns the `md_stocks`/`md_price_bars` schema (created lazily on
@@ -193,10 +197,12 @@ class MarketDataService:
         settings: MarketDataSettings | None = None,
         calendar: Any = None,
         clock: Callable[[], datetime] | None = None,
+        company: CompanyFetcher | None = None,
     ) -> None:
         self._engine = engine
         self._cache = cache
         self._yf = yf
+        self._company = company or CompanyFetcher(yf)
         self._movers = movers
         self._settings = settings or get_market_data_settings()
         self._calendar = calendar

@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from datetime import date, datetime
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 PRICE_COLUMNS = ("Open", "High", "Low", "Close", "Volume")
 
@@ -90,6 +90,17 @@ class TradingStats(BaseModel):
     week_52_low: float | None
 
 
+class Dividends(BaseModel):
+    """`annual_rate_currency` is a main currency unit even where the price is
+    quoted in a hundredth of it (pounds for a stock quoted in pence)."""
+
+    yield_percent: float | None = None
+    annual_rate_per_share: float | None = None
+    annual_rate_currency: str | None = None
+    payout_ratio_percent: float | None = None
+    ex_dividend_date: str | None = None
+
+
 class Fundamentals(BaseModel):
     symbol: str
     company: CompanyInfo
@@ -97,6 +108,7 @@ class Fundamentals(BaseModel):
     valuation: dict[str, float | None]
     financials: dict[str, float | None]
     trading: TradingStats
+    dividends: Dividends = Field(default_factory=Dividends)
 
 
 def fear_level_from_vix(vix: float | None) -> str:
