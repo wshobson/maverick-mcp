@@ -35,8 +35,8 @@ _NO_LOCAL_SYMBOLS_ERROR = (
 # `combined` is empty only when Yahoo's screener gave nothing and the user
 # has loaded nothing either.
 _NO_SYMBOLS_ERROR = (
-    "Yahoo's stock screener returned no symbols and none are loaded locally, "
-    "so there is nothing to screen. Try again later, or " + _ADD_SYMBOLS_HINT
+    "Yahoo's stock screener failed or returned no symbols, and none are loaded "
+    "locally, so there is nothing to screen. Try again later, or " + _ADD_SYMBOLS_HINT
 )
 _SCREENS: tuple[ScreenName, ...] = ("bullish", "bearish", "supply_demand")
 
