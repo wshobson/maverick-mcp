@@ -319,7 +319,10 @@ citation list; citations alone are not the graph's source-validation check.
    validates and scores sources (credibility, relevance, financial
    relevance, domain authoritativeness), optionally routes to a specialized
    subagent (fundamental/sentiment/competitive), and synthesizes findings
-   with the configured LLM.
+   with the configured LLM. The subagent's sources join the main ones before
+   validation, so they count in the summary, sentiment, confidence, and
+   citations. Pages the main searches already found are not read twice, and the
+   listed insights, risks, and opportunities take turns between sources.
    The company tool selects the competitive branch when
    `include_competitive_analysis=true`.
 5. Adapt the typed `ResearchReport` into the tool-facing envelope (or a

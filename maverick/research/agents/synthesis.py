@@ -38,23 +38,19 @@ here takes the already-computed `OverallSentiment` instead of
 recomputing it -- same inputs, same result, one fewer redundant pass over
 `sources`.
 
-`merge_specialized_findings` has no legacy equivalent: it folds a
-specialized subagent's pooled insights/risks/opportunities (`subagents.py`,
-run when `graph.py`'s routing selects the sentiment/fundamental/
-competitive branch) into the findings already built from validated
-sources, by union+dedup+cap -- the same shape `extract_key_insights`/
-`assess_risks`/`derive_investment_implications` already produce. It
-deliberately leaves `overall_sentiment`/`confidence_score` untouched:
-blending two independently-scaled confidence numbers has no single
-correct answer, so the general-research sentiment (drawn from the full
-validated-source set) is kept as the report's sentiment of record rather
-than invent a blending formula the legacy code never had.
+`take_turns` has no legacy equivalent. When `graph.py`'s routing runs a
+specialized search as well (sentiment, fundamental, or competitive), its
+sources join the main ones and go through the same validation, prompt,
+sentiment, and citations. The lists built here are cut short, and the service
+cuts them again (to 3 or 5), so the two kinds of sources, and then the points
+of each source, take turns instead of the first ones filling the list.
 """
 
 from __future__ import annotations
 
 import logging
 from datetime import UTC, datetime
+from itertools import zip_longest
 from typing import Any
 from urllib.parse import urlparse
 
@@ -199,12 +195,22 @@ def build_synthesis_prompt(
     return prompt
 
 
+def take_turns(*groups: list[Any]) -> list[Any]:
+    """Join groups by taking the first item of each, then the second of each, and
+    so on, so that a later cut-off keeps something of every group."""
+    rounds = zip_longest(*groups)
+    return [item for items in rounds for item in items if item is not None]
+
+
+def _collect_points(sources: list[dict[str, Any]], kind: str, limit: int) -> list[str]:
+    """Up to `limit` different points of one kind, taking turns between sources."""
+    points = take_turns(*(s.get("analysis", {}).get(kind, []) for s in sources))
+    return list(dict.fromkeys(points))[:limit]
+
+
 def extract_key_insights(sources: list[dict[str, Any]]) -> list[str]:
     """Extract and dedupe key insights from all analyzed sources."""
-    all_insights: list[str] = []
-    for source in sources:
-        all_insights.extend(source.get("analysis", {}).get("insights", []))
-    return list(dict.fromkeys(all_insights))[:10]
+    return _collect_points(sources, "insights", 10)
 
 
 def calculate_overall_sentiment(sources: list[dict[str, Any]]) -> OverallSentiment:
@@ -253,10 +259,7 @@ def calculate_overall_sentiment(sources: list[dict[str, Any]]) -> OverallSentime
 
 def assess_risks(sources: list[dict[str, Any]]) -> list[str]:
     """Dedupe and cap risk factors from all analyzed sources."""
-    all_risks: list[str] = []
-    for source in sources:
-        all_risks.extend(source.get("analysis", {}).get("risk_factors", []))
-    return list(dict.fromkeys(all_risks))[:8]
+    return _collect_points(sources, "risk_factors", 8)
 
 
 def recommend_action(overall_sentiment: OverallSentiment, persona: Persona) -> str:
@@ -278,19 +281,12 @@ def derive_investment_implications(
     overall_sentiment: OverallSentiment,
 ) -> InvestmentImplications:
     """Derive investment implications from research findings."""
-    opportunities: list[str] = []
-    threats: list[str] = []
-    for source in sources:
-        analysis = source.get("analysis", {})
-        opportunities.extend(analysis.get("opportunities", []))
-        threats.extend(analysis.get("risk_factors", []))
-
     persona_focus = PERSONA_RESEARCH_FOCUS.get(
         persona, PERSONA_RESEARCH_FOCUS["moderate"]
     )
     return InvestmentImplications(
-        opportunities=list(dict.fromkeys(opportunities))[:5],
-        threats=list(dict.fromkeys(threats))[:5],
+        opportunities=_collect_points(sources, "opportunities", 5),
+        threats=_collect_points(sources, "risk_factors", 5),
         recommended_action=recommend_action(overall_sentiment, persona),
         time_horizon=persona_focus["time_horizon"],
     )
@@ -357,36 +353,6 @@ def build_research_findings(
             validated_sources, persona, overall_sentiment
         ),
         confidence_score=calculate_research_confidence(validated_sources),
-    )
-
-
-def merge_specialized_findings(
-    findings: ResearchFindings, specialized: dict[str, Any]
-) -> ResearchFindings:
-    """Fold a specialized subagent's pooled contribution into findings. See module docstring."""
-    merged_insights = list(
-        dict.fromkeys([*findings.key_insights, *specialized.get("insights", [])])
-    )[:10]
-    merged_risks = list(
-        dict.fromkeys([*findings.risk_assessment, *specialized.get("risk_factors", [])])
-    )[:8]
-    merged_opportunities = list(
-        dict.fromkeys(
-            [
-                *findings.investment_implications.opportunities,
-                *specialized.get("opportunities", []),
-            ]
-        )
-    )[:5]
-
-    return findings.model_copy(
-        update={
-            "key_insights": merged_insights,
-            "risk_assessment": merged_risks,
-            "investment_implications": findings.investment_implications.model_copy(
-                update={"opportunities": merged_opportunities}
-            ),
-        }
     )
 
 

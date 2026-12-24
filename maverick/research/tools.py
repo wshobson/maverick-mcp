@@ -98,7 +98,8 @@ async def research_run_comprehensive(
         persona: Investor viewpoint for judging and summarizing sources:
             "conservative", "moderate", "aggressive", or "day_trader". Any other
             value is an error. Default "moderate".
-            "day_trader" adds 5 searches and up to 10 model calls.
+            "day_trader" adds 5 searches for news and sentiment, with up to 10 more
+            sources and model calls.
         research_scope: Depth and time limit: "basic" (1 search, up to 3 sources, 2
             minutes), "standard" (2, 5, 4 minutes), "comprehensive" (3, 10, 6
             minutes), or "exhaustive" (5, 15, 10 minutes). Any other value is an
@@ -134,7 +135,8 @@ async def research_analyze_company(
 ) -> dict[str, Any]:
     """Research one company on the web and write an investor summary with sources.
 
-    A language model reads up to 5 sources. Returns `company_analysis`
+    A language model reads up to 5 sources, or 10 with
+    `include_competitive_analysis`. Returns `company_analysis`
     (`investment_summary`, up to 5 key insights, up to 3 themes, sentiment as
     bullish, bearish, or neutral, and a confidence score from 0 to 1) and
     `citations` with links.
@@ -157,14 +159,14 @@ async def research_analyze_company(
         symbol: Stock symbol, for example AAPL. It is used as a search term and is
             not checked, so a wrong symbol gives poor sources, not an error.
         include_competitive_analysis: True adds 5 searches about competitors and
-            market share, and up to 5 model calls. Points from the main sources are
-            listed first, so competitor points appear only if there is room. Default
-            False.
+            market share, with up to 5 more sources and model calls. They count as
+            much as the main sources in the summary, the sentiment, and the listed
+            points. Default False.
         persona: Investor viewpoint for judging and summarizing sources:
             "conservative", "moderate", "aggressive", or "day_trader". Any other
             value is an error. Default "moderate".
-            "day_trader" adds 5 searches and up to 10 model calls, unless
-            `include_competitive_analysis` is True.
+            "day_trader" adds 5 searches for news and sentiment, with up to 10 more
+            sources and model calls, unless `include_competitive_analysis` is True.
     """
     try:
         service = _require_service()
@@ -192,7 +194,7 @@ async def research_analyze_sentiment(
     and up to 3 themes, and `citations` with links.
 
     Use it for a quick view of the mood around a stock, sector, or theme. The
-    direction rests on at most 3 sources and reflects what was written, not prices
+    direction rests on up to 13 sources and reflects what was written, not prices
     or trading data. For a fuller report use research_run_comprehensive, and for
     analysts' ratings and price targets use market_data_get_analyst_ratings.
 

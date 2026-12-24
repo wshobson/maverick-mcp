@@ -206,7 +206,7 @@ class TestResearchConfidence:
         ) > synthesis.calculate_research_confidence(few)
 
 
-class TestBuildResearchFindingsAndMerge:
+class TestBuildResearchFindings:
     def test_build_research_findings_shape(self) -> None:
         sources = [
             _analyzed_source(
@@ -225,23 +225,26 @@ class TestBuildResearchFindingsAndMerge:
         assert findings.investment_implications.opportunities == ["Opportunity A"]
         assert findings.investment_implications.time_horizon == "medium-term"
 
-    def test_merge_specialized_findings_unions_and_caps(self) -> None:
-        sources = [_analyzed_source(url="https://a.com", insights=["Base insight"])]
+    def test_every_source_gets_a_turn_before_the_cut(self) -> None:
+        sources = [
+            _analyzed_source(
+                url=f"https://{name}.com",
+                insights=[f"{name}{i}" for i in range(5)],
+                risk_factors=[f"{name}{i}" for i in range(5)],
+                opportunities=[f"{name}{i}" for i in range(5)],
+            )
+            for name in ("a", "b", "c")
+        ]
         findings = synthesis.build_research_findings("text", sources, "moderate")
 
-        specialized = {
-            "insights": ["Base insight", "Specialized insight"],
-            "risk_factors": ["Specialized risk"],
-            "opportunities": ["Specialized opportunity"],
-        }
-        merged = synthesis.merge_specialized_findings(findings, specialized)
+        turns = ["a0", "b0", "c0", "a1", "b1", "c1", "a2", "b2", "c2", "a3"]
+        assert findings.key_insights == turns
+        assert findings.risk_assessment == turns[:8]
+        assert findings.investment_implications.opportunities == turns[:5]
+        assert findings.investment_implications.threats == turns[:5]
 
-        assert merged.key_insights == ["Base insight", "Specialized insight"]
-        assert "Specialized risk" in merged.risk_assessment
-        assert "Specialized opportunity" in merged.investment_implications.opportunities
-        # overall_sentiment/confidence_score are left untouched (see module docstring)
-        assert merged.overall_sentiment == findings.overall_sentiment
-        assert merged.confidence_score == findings.confidence_score
+    def test_take_turns_keeps_the_rest_of_a_longer_group(self) -> None:
+        assert synthesis.take_turns([1, 2, 3], ["x"], []) == [1, "x", 2, 3]
 
 
 class TestGenerateCitationsAndReport:

@@ -234,7 +234,6 @@ class DeepResearchAgent:
             "research_confidence": 0.0,
             "research_status": "planning",
             "citations": [],
-            "specialized_findings": None,
         }
 
         start = datetime.now(UTC)
@@ -402,15 +401,18 @@ class DeepResearchAgent:
         state: DeepResearchState,
         runner,
     ) -> Command:
+        main_sources = state["analyzed_content"]
         result = await runner(
             self.content_analyzer,
             self.search_clients,
             state["persona"],
             state["research_topic"],
+            known_urls=[source.get("url", "") for source in main_sources],
         )
+        sources = synthesis.take_turns(main_sources, result["sources"])
         return Command(
             goto="validate_sources",
-            update={"specialized_findings": result, "research_status": "validating"},
+            update={"analyzed_content": sources, "research_status": "validating"},
         )
 
     async def _sentiment_analysis(self, state: DeepResearchState) -> Command:
@@ -467,10 +469,6 @@ class DeepResearchAgent:
         findings = synthesis.build_research_findings(
             synthesis_text, validated_sources, state["persona"]
         )
-        specialized = state.get("specialized_findings")
-        if specialized:
-            findings = synthesis.merge_specialized_findings(findings, specialized)
-
         return Command(
             goto="generate_citations",
             update={

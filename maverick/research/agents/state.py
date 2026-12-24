@@ -32,8 +32,8 @@ readers among the surviving (non-parallel, non-supervisor) code paths in
   `task_distribution_strategy`, `fundamental_research_results` /
   `technical_research_results` / `sentiment_research_results` /
   `competitive_research_results` (the parallel path's per-subagent result
-  slots -- the sequential graph's specialized nodes write their subagent
-  result into `research_findings` directly instead, see `graph.py`),
+  slots -- the sequential graph's specialized nodes add their
+  subagent's sources to `analyzed_content` instead, see `graph.py`),
   `consensus_findings`, `conflicting_findings`,
   `confidence_weighted_analysis`, `multi_agent_synthesis_quality`, plus
   the exploratory tracking fields never populated by any surviving path
@@ -107,10 +107,3 @@ class DeepResearchState(TypedDict):
     research_status: str
 
     citations: list[dict[str, Any]]
-
-    specialized_findings: dict[str, Any] | None
-    """Aggregate output of a specialized subagent (`subagents.py`) when
-    `_route_specialized_analysis` selects the sentiment/fundamental/
-    competitive branch; `None` on the default "validation" branch. See
-    `graph.py`'s module docstring for how this differs from -- and fixes
-    a dormant double-dispatch hazard in -- the legacy routing."""
