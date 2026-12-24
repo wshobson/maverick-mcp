@@ -52,7 +52,7 @@ def verify_core_wheel_installation() -> None:
         assert get_platform_settings().database.url == database_url
         server = build_server()
         names = {tool.name for tool in await server.list_tools()}
-        assert len(names) == 38, names
+        assert len(names) == 39, names
         assert "portfolio_get_my_portfolio" in names
         assert not any(name.startswith(("research_", "backtesting_")) for name in names)
         async with Client(server) as client:

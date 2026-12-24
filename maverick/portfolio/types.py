@@ -53,6 +53,51 @@ class RemoveResult(BaseModel):
     position_fully_closed: bool
 
 
+class ImportedPosition(BaseModel):
+    """One holding built from a CSV import, before any sector lookup. `rows`
+    are the file's line numbers that were combined into it."""
+
+    ticker: str
+    shares: Decimal
+    average_cost_basis: Decimal
+    total_cost: Decimal
+    rows: list[int]
+
+
+class SkippedRow(BaseModel):
+    """A line, or a run of lines, that a CSV import left out, and why."""
+
+    row: int
+    end_row: int
+    symbol: str | None = None
+    reason: str
+
+
+class DetectedColumns(BaseModel):
+    """The header names a CSV import read, as the file spells them."""
+
+    header_row: int
+    symbol: str
+    shares: str
+    cost_per_share: str | None
+    total_cost: str | None
+
+
+class PositionImportResult(BaseModel):
+    """A CSV import's preview, or what it saved when `saved` is true."""
+
+    saved: bool
+    message: str
+    portfolio_name: str
+    purchase_date: str
+    counts: dict[str, int]
+    columns: list[DetectedColumns]
+    positions: list[ImportedPosition]
+    already_held: list[str]
+    skipped: list[SkippedRow]
+    warnings: list[str]
+
+
 class ComparisonResult(BaseModel):
     """Advisory-float comparison payload. Per-ticker metrics (performance,
     technical, volume, rankings) are nested dicts, not sub-models."""

@@ -8,6 +8,7 @@ This is educational tooling only. It is not investment, tax, or trading advice.
 ## Capabilities
 
 - Add, remove, view, and clear local portfolio positions.
+- Import positions from a broker's CSV export, with a preview before saving.
 - Store one default personal portfolio named `My Portfolio`.
 - Track shares, average cost basis, total cost, purchase date, and optional
   notes.
@@ -19,11 +20,12 @@ This is educational tooling only. It is not investment, tax, or trading advice.
 
 ## MCP Surfaces
 
-`maverick/portfolio/tools.py` (positions/risk/watchlist) and
-`tools_journal.py` (trade journal) register 21 `portfolio_*` tools total,
-including:
+`maverick/portfolio/tools.py` (positions/risk/watchlist),
+`tools_import.py` (CSV import), and `tools_journal.py` (trade journal)
+register 22 `portfolio_*` tools total, including:
 
 - `portfolio_add_position`
+- `portfolio_import_positions`
 - `portfolio_get_my_portfolio`
 - `portfolio_remove_position`
 - `portfolio_clear_portfolio`
@@ -37,6 +39,75 @@ The risk dashboard (`portfolio_get_risk_dashboard`,
 journal (`portfolio_journal_*`, `portfolio_get_strategy_performance`) tools
 also live in this domain; see `ARCHITECTURE.md` for the full tool
 count.
+
+## Importing a Broker CSV
+
+`portfolio_import_positions` takes the text of a CSV file, never a path or a
+URL, so the server does not read files from disk. The limits are 1,000,000
+characters and 5,000 lines.
+
+1. The first call, with `confirm=False`, saves nothing. It returns the columns
+   it used, the positions it would add, the tickers already held, and every
+   skipped row with its line number and reason.
+2. The same call with `confirm=True` saves all of the new positions in one
+   transaction. If anything fails, none are saved.
+
+Rules:
+
+- A ticker already in the portfolio is left unchanged and listed in
+  `already_held`. This is checked again under the write lock, so importing a
+  file twice, or two imports at once, cannot add a holding twice. To add
+  shares to a held ticker, use `portfolio_add_position`.
+- Rows for the same ticker (tax lots, or several accounts in one file) become
+  one position. Their exact costs are added up and rounded once.
+- The cost per share is used when the file has one. If the row also has a total
+  that differs by more than 1 percent, the row is skipped, unless the
+  difference is only the rounding of a low per-share cost, in which case the
+  total is used. If only a total is given, it is divided by the shares.
+  Brokers round the cost per share, so a saved total can differ slightly from
+  the total in the file.
+- A market price is never used as a cost. A plain `price` column counts as the
+  price paid only when the file has no market value or other broker columns,
+  and the result then has a warning that says so.
+- Cash, money market funds, options, bonds, short positions, rows not in US
+  dollars, totals, notes, and rows without a usable cost are skipped.
+- A ticker with some rows imported and others skipped has a warning, because
+  its position may not hold every share in the file.
+- Tax lots are left out when the same account has a summary row for the ticker
+  that was read, because they repeat its shares.
+- A row with broken quotation marks is skipped.
+- The purchase date is the day of the import. A position has one date, and
+  most broker files have none.
+- Sector lookups run before the transaction, four at a time, for at most 30
+  seconds in total. A failed lookup never blocks the import.
+
+### Files It Reads
+
+These column names come from public descriptions and public sample files. **None
+of them has been tested against a real export from a broker account.** Brokers
+also change these files. Check the preview against your statement before you
+confirm it.
+
+| File | Columns used | Based on |
+| --- | --- | --- |
+| Schwab positions | `Symbol`, `Qty (Quantity)` or `Quantity`, `Cost Basis` (a total), `Security Type` or `Asset Type` | [opensteuerauszug format notes](https://github.com/vroonhof/opensteuerauszug/blob/main/src/opensteuerauszug/importers/schwab/formats.md), [beancount_reds_importers](https://github.com/redstreet/beancount_reds_importers) |
+| Fidelity positions | `Symbol`, `Quantity`, `Average Cost Basis`, `Cost Basis Total` (also in the newer sentence case) | [beancount_reds_importers](https://github.com/redstreet/beancount_reds_importers), [financial-variables sample](https://github.com/multifol-io/financial-variables) |
+| Vanguard cost basis page, unrealized gains export | `Symbol/CUSIP`, `Quantity`, `Cost per share`, `Total cost` | [a 2021 Bogleheads forum post](https://www.bogleheads.org/forum/viewtopic.php?t=358177) |
+| Interactive Brokers activity statement (English) | The `Open Positions` section: `Symbol`, `Quantity`, `Cost Price`, `Cost Basis`, `Asset Category`, `Currency` | [IBKR statement guide](https://ibkrguides.com/reportingreference/reportguide/openpositions_default.htm), public sample statements |
+| Interactive Brokers Flex Query, open positions | `Symbol`, `Quantity`, `CostBasisPrice`, `CostBasisMoney`, `AssetClass`, `CurrencyPrimary`, `Side`, `LevelOfDetail` | [IBKR Flex Query reference](https://ibkrguides.com/reportingreference/reportguide/open%20positionsfq.htm) |
+| Any other CSV | A ticker (`symbol`, `ticker`), a share count (`shares`, `quantity`, `qty`), and a cost (`cost per share`, `average cost`, `purchase price`, `total cost`, `cost basis`, or `price` as above) | |
+
+Vanguard's holdings download (`Account Number, Investment Name, Symbol, Shares,
+Share Price, Total Value`) has no cost at all. The import refuses it and points
+to the cost basis page.
+
+Fidelity prints some class shares without a separator. `BRKA`, `BRKB`, `BFA`,
+and `BFB` are read as `BRK.A`, `BRK.B`, `BF.A`, and `BF.B`. Other class shares
+written that way are not recognized and keep the ticker in the file. If you
+already hold one of these four without the dot, the import treats it as held,
+does not add it again, and warns you. `portfolio_add_position` and
+`portfolio_remove_position` match the exact ticker, so keep using the spelling
+your portfolio has (`BRKB`) for that holding.
 
 ## Cost Basis Method
 
@@ -66,9 +137,9 @@ When all shares are removed, the position row is removed.
 
 ## Sector Tagging
 
-`portfolio_add_position` best-effort populates each position's GICS sector
-from yfinance fundamentals. Provider failures store `NULL` and never block
-the position write; existing databases gain the nullable sector column
+`portfolio_add_position` and `portfolio_import_positions` best-effort populate
+each position's GICS sector from yfinance fundamentals. Provider failures
+store `NULL` and never block the position write; existing databases gain the nullable sector column
 automatically at startup.
 
 Positions without a sector surface as `Unknown`. Portfolio snapshots expose
@@ -88,7 +159,9 @@ never produces a sector-concentration alert.
 
 ## Validation Rules
 
-- Tickers are normalized to uppercase.
+- Tickers are normalized to uppercase. A class share can be written `BRK.B`,
+  `BRK/B`, `BRK B`, or `BRK-B`, and is stored as `BRK.B`. The endings `L`, `F`,
+  `V`, and `T` are rejected because they mark foreign exchanges (`VOD.L`).
 - Shares added or removed must be positive.
 - Purchase price must be positive.
 - Removing more shares than owned closes the position.
@@ -138,8 +211,8 @@ floats, so its exactness holds up to 15 significant digits: shares below
 
 ## Concurrent position changes
 
-Adding shares, removing shares, and clearing a portfolio each run in a single
-serialized transaction. SQLite reserves its database write lock before reading
+Adding shares, importing a CSV, removing shares, and clearing a portfolio each
+run in a single serialized transaction. SQLite reserves its database write lock before reading
 positions. PostgreSQL locks the parent portfolio row. Service instances and
 processes using the same database therefore preserve acknowledged changes.
 The sector lookup happens before the transaction, so a network request does

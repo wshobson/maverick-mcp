@@ -292,6 +292,31 @@ async def test_add_position_second_lot_with_naive_date_against_stored_aware_date
     assert position.purchase_date == "2026-01-01T00:00:00+00:00"
 
 
+async def test_class_shares_are_one_position_however_they_are_spelled(tmp_path):
+    service = _service(tmp_path)
+
+    for spelling in ("BRK.B", "brk/b", "BRK B", "BRK-B"):
+        position = await service.add_position(
+            "default", "My Portfolio", spelling, Decimal("1"), Decimal("100")
+        )
+    assert position.ticker == "BRK.B"
+    assert position.shares == Decimal("4")
+
+    removed = await service.remove_position("default", "My Portfolio", "BRK/B")
+    assert removed.position_fully_closed
+
+
+@pytest.mark.parametrize("ticker", ["BRK.", ".B", "BRK.BB", "B-R-K", "VOD.L", "BMW.F"])
+async def test_other_punctuated_tickers_are_still_rejected(tmp_path, ticker):
+    """`VOD.L` is a London listing, not a class share, and is not in dollars."""
+    service = _service(tmp_path)
+
+    with pytest.raises(ValueError, match="Invalid ticker"):
+        await service.add_position(
+            "default", "My Portfolio", ticker, Decimal("1"), Decimal("100")
+        )
+
+
 async def test_add_position_rejects_invalid_ticker(tmp_path):
     service = _service(tmp_path)
 

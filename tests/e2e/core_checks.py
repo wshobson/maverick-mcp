@@ -670,6 +670,67 @@ async def portfolio_checks(c: Checks, client: Any, server: Any) -> None:
         expected="Removing more shares than held closes the position under documented contract",
         check=lambda p: p["position_fully_closed"] and D(p["shares_removed"]) == 1,
     )
+    # Two tax lots, a cash row, and a class share.
+    imported = {
+        "csv_text": "Symbol,Quantity,Average Cost Basis\r\nAAPL,1,100\r\n"
+        'AAPL,2,"$1,000.10"\r\nSPAXX**,50,1\r\nBRK/B,0.5,400\r\n',
+        "portfolio_name": "Imported",
+    }
+    await c.call(
+        client,
+        "import-preview",
+        "portfolio_import_positions",
+        imported,
+        expected="Two positions and one skipped row, nothing saved",
+        check=lambda p: (
+            not p["saved"]
+            and [q["ticker"] for q in p["positions"]] == ["AAPL", "BRK.B"]
+            and D(p["positions"][0]["total_cost"]) == D("2100.2")
+            and [(r["row"], r["symbol"]) for r in p["skipped"]] == [(4, "SPAXX**")]
+        ),
+    )
+    await c.call(
+        client,
+        "import-preview-saved-nothing",
+        "portfolio_get_my_portfolio",
+        {"portfolio_name": "Imported"},
+        check=lambda p: p["metrics"]["position_count"] == 0,
+    )
+    await c.call(
+        client,
+        "import-confirm",
+        "portfolio_import_positions",
+        {**imported, "confirm": True},
+        check=lambda p: p["saved"] and p["counts"]["positions"] == 2,
+    )
+    await c.call(
+        client,
+        "import-again",
+        "portfolio_import_positions",
+        {**imported, "confirm": True},
+        expected="Held tickers are skipped",
+        check=lambda p: not p["saved"] and p["already_held"] == ["AAPL", "BRK.B"],
+    )
+    await c.call(
+        client,
+        "import-values",
+        "portfolio_get_my_portfolio",
+        {"portfolio_name": "Imported"},
+        expected="Lots combined once at their exact average cost",
+        check=lambda p: (
+            [D(q["shares"]) for q in p["positions"]] == [D(3), D("0.5")]
+            and D(p["positions"][0]["average_cost_basis"]) == D("700.0667")
+        ),
+    )
+    await c.call(
+        client,
+        "import-unusable",
+        "portfolio_import_positions",
+        {"csv_text": "Symbol,Shares,Share Price\nVTI,1,285.10\n"},
+        status="error",
+        expected="A market price is never used as a cost",
+        check=lambda p: "no cost column" in p["error"],
+    )
     for key, val in (
         ("shares", 0),
         ("shares", -1),
@@ -1166,9 +1227,9 @@ async def run(transport: str, evidence_root: Path) -> bool:
             }
             c.verify(
                 "core-tool-count",
-                "38 core tools registered",
+                "39 core tools registered",
                 len(expected_tools),
-                len(expected_tools) == 38,
+                len(expected_tools) == 39,
             )
             await market_checks(c, client, state)
             await screening_technical_checks(c, client)
