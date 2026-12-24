@@ -3,7 +3,8 @@
 MaverickMCP is a personal-use, local MCP server. It has no network
 authentication by design: it runs on the user's own machine, binds its HTTP
 transport to `127.0.0.1` unless started with `--host 0.0.0.0`, and reads API
-keys only from environment variables. The engineering rules that follow from
+keys only from environment variables. `docker-compose.yml` publishes its ports
+on `127.0.0.1` only. The engineering rules that follow from
 that model live in `docs/SECURITY.md`.
 
 ## Reporting a vulnerability
