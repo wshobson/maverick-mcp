@@ -132,7 +132,12 @@ class StubMarketData:
         )
 
     async def get_price_history(
-        self, symbol: str, start: date | None, end: date | None
+        self,
+        symbol: str,
+        start: date | None,
+        end: date | None,
+        *,
+        auto_loaded: bool = False,
     ) -> pd.DataFrame:
         self.history_calls.append((symbol, start, end))
         if symbol in self._history_errors:

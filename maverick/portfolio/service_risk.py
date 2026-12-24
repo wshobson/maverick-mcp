@@ -101,7 +101,11 @@ async def detect_market_regime(
     matching the legacy router's `except Exception: regime = "bull"`."""
     start = date.today() - timedelta(days=settings.risk_regime_lookback_days)
     try:
-        frame = await market_data.get_price_history("SPY", start, None)
+        # The user did not ask for SPY, so keep it out of the symbols they
+        # screen by default.
+        frame = await market_data.get_price_history(
+            "SPY", start, None, auto_loaded=True
+        )
     except Exception:
         logger.warning(
             "portfolio: SPY history fetch failed, defaulting regime to %s",

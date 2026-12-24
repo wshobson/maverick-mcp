@@ -5,11 +5,18 @@ database real and replace only the market data, so they also cover what the
 client library refuses to send, such as a non-finite number.
 """
 
+from datetime import timedelta
 from typing import Any
+from unittest.mock import AsyncMock
 
+import pandas as pd
 import pytest
 from fastmcp import Client, FastMCP
+from sqlalchemy.orm import Session
 
+from maverick.market_data.calendars import default_calendar, trading_days
+from maverick.market_data.data import list_symbols
+from maverick.market_data.service import MarketDataService
 from maverick.portfolio import tools
 from maverick.portfolio.service import PortfolioService
 from maverick.portfolio.service_journal import JournalService
@@ -142,3 +149,37 @@ async def test_regime_sizing_too_large_to_compute_is_an_error(
     result = await call("get_regime_adjusted_sizing", **arguments)
     assert result["status"] == "error"
     assert "too large" in result["error"]
+
+
+# -- the SPY history behind the market regime ----------------------------
+
+
+async def test_regime_sizing_keeps_spy_out_of_the_users_symbols(tmp_path):
+    """Screens run on the symbols the user loaded. SPY joins them only when the
+    user asks for SPY."""
+
+    async def history(symbol, start, end, interval="1d"):
+        days = trading_days(start, end - timedelta(days=1), default_calendar(symbol))
+        frame = _ohlcv_frame([100.0 + i for i in range(len(days))])
+        return frame.set_axis(pd.DatetimeIndex(days, name="Date"))
+
+    engine = _engine(tmp_path)
+    provider = AsyncMock()
+    provider.history.side_effect = history
+    service = PortfolioService(
+        engine, MarketDataService(engine, AsyncMock(), provider, AsyncMock())
+    )
+
+    def user_symbols() -> list[str]:
+        with Session(engine) as session:
+            return list_symbols(session, include_auto_loaded=False)
+
+    result = await service.get_regime_adjusted_sizing(100000, 100, 95)
+    assert result.shares > 0
+    assert user_symbols() == []
+
+    await service.compare_tickers("default", "My Portfolio", ["SPY", "AAPL"], 30)
+    assert user_symbols() == ["AAPL", "SPY"]
+    await service.get_regime_adjusted_sizing(100000, 100, 95)
+    assert user_symbols() == ["AAPL", "SPY"]
+    engine.dispose()
