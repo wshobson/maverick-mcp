@@ -2,6 +2,7 @@
 
 import pytest
 
+from maverick.platform import config
 from maverick.platform.config import (
     PlatformSettings,
     get_platform_settings,
@@ -25,6 +26,7 @@ def _fresh_settings(monkeypatch):
         "REDIS_PASSWORD",
         "CACHE_ENABLED",
         "CACHE_TTL_SECONDS",
+        "CACHE_SQLITE_PATH",
         "LOG_LEVEL",
     ):
         monkeypatch.delenv(var, raising=False)
@@ -44,6 +46,51 @@ def test_defaults_are_zero_config(monkeypatch):
     assert s.cache.enabled is True
     assert s.cache.ttl_seconds == 604800
     assert s.telemetry.log_level == "INFO"
+
+
+def test_data_files_default_to_the_home_folder(monkeypatch, tmp_path):
+    """An MCP client can start the server in any folder, such as `/`."""
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setattr(config.Path, "home", lambda: home)
+    monkeypatch.chdir(tmp_path)
+
+    s = PlatformSettings()
+
+    folder = home / ".maverick-mcp"
+    assert s.database.url == f"sqlite:///{folder / 'maverick.db'}"
+    assert s.cache.sqlite_path == str(folder / "maverick_cache.db")
+    assert folder.is_dir()
+
+
+def test_data_files_in_the_working_folder_stay_in_use(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "maverick.db").touch()
+    (tmp_path / "maverick_cache.db").touch()
+
+    s = PlatformSettings()
+
+    assert s.database.url == "sqlite:///maverick.db"
+    assert s.cache.sqlite_path == "maverick_cache.db"
+
+
+@pytest.mark.parametrize("problem", ["no home folder", "home is not a folder"])
+def test_data_files_fall_back_to_the_working_folder(monkeypatch, tmp_path, problem):
+    not_a_folder = tmp_path / "file"
+    not_a_folder.touch()
+
+    def _home():
+        if problem == "no home folder":
+            raise RuntimeError("Could not determine home directory.")
+        return not_a_folder
+
+    monkeypatch.setattr(config.Path, "home", _home)
+    monkeypatch.chdir(tmp_path)
+
+    s = PlatformSettings()
+
+    assert s.database.url == "sqlite:///maverick.db"
+    assert s.cache.sqlite_path == "maverick_cache.db"
 
 
 def test_ci_forces_memory_sqlite(monkeypatch):

@@ -47,11 +47,9 @@ EXA_API_KEY=your_exa_key
 No setup script is needed; schema is created on first use. See
 [`database-setup.md`](database-setup.md) for detail.
 
-SQLite (default):
-
-```bash
-export DATABASE_URL=sqlite:///maverick.db
-```
+SQLite is the default and needs no setting. The file is
+`~/.maverick-mcp/maverick.db`, unless the folder the server starts in already has
+a `maverick.db`.
 
 PostgreSQL:
 

@@ -30,7 +30,7 @@ startCommand:
       DATABASE_URL:
         type: string
         description: >-
-          Optional database URL. Defaults to SQLite (sqlite:///maverick.db)
+          Optional database URL. Defaults to SQLite (~/.maverick-mcp)
           if not provided. PostgreSQL supported for better performance.
       REDIS_HOST:
         type: string
