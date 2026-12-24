@@ -619,10 +619,10 @@ async def screening_technical_checks(c: Checks, client: Any) -> None:
         client,
         "screens-populated",
         "screening_run_screens",
-        expected="All three screens run over populated universe",
+        expected="All three screens run over the five symbols that have bars",
         check=lambda p: (
             p["count"] == 3
-            and all(r["symbols_screened"] >= 6 for r in p["results"].values())
+            and all(r["symbols_screened"] == 5 for r in p["results"].values())
         ),
     )
     for screen in ("bullish", "bearish", "supply_demand"):

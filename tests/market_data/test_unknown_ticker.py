@@ -43,7 +43,7 @@ def _info(symbol) -> dict:
 
 
 @pytest.fixture(autouse=True)
-def service(tmp_path) -> MarketDataService:
+def service(tmp_path, monkeypatch) -> MarketDataService:
     service = MarketDataService(
         create_engine_from_settings(
             DatabaseSettings(url=f"sqlite:///{tmp_path}/md.db")
@@ -53,7 +53,8 @@ def service(tmp_path) -> MarketDataService:
         MoverFetcher(),
         clock=lambda: _NOW,
     )
-    tools.configure(service)
+    # Undone after the test, so that no engine outlives it.
+    monkeypatch.setattr(tools, "_service", service)
     return service
 
 
