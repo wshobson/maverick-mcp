@@ -637,8 +637,10 @@ _QUOTE = '{"quoteResponse": {"result": [{"symbol": "AAPL", "currentPrice": 1}]}}
         (_READS["options"], "/options/"),
         (_READS["earnings"], "calendar/earnings"),
         (lambda c: c.info("AAPL"), "quoteSummary"),
+        # The summary is a 404 here, so only the quote request fails.
+        (lambda c: c.info("AAPL"), "v7/finance/quote"),
     ],
-    ids=["options", "earnings", "info"],
+    ids=["options", "earnings", "info", "info-quote-only"],
 )
 async def test_an_error_with_a_readable_body_is_raised(yahoo, company, read, failing):
     """yfinance parses these responses without checking their status, or drops
@@ -655,6 +657,36 @@ async def test_an_error_with_a_readable_body_is_raised(yahoo, company, read, fai
 
     with pytest.raises(HTTPError):
         await read(company)
+
+
+async def test_a_missing_chain_for_a_listed_expiration_is_no_data(yahoo, company):
+    """The expiration list loads, and then Yahoo has no chain for the chosen one."""
+    listed = {"expirationDates": [1798675200], "options": []}
+
+    def respond(url):
+        if "?date=" in url:
+            return _Response(404, '{"optionChain": {"result": null}}')
+        return _Response(200, json.dumps({"optionChain": {"result": [listed]}}))
+
+    yahoo.respond = respond
+
+    assert await company.options("AAPL", None, "2026-12-24") == {}
+    assert any("?date=" in url for url in yahoo.urls)
+
+
+async def test_info_without_a_quote_still_has_the_company_summary(yahoo, company):
+    summary = {"symbol": "AAPL", "assetProfile": {"sector": "Technology"}}
+
+    def respond(url):
+        if "v7/finance/quote" in url:
+            return _Response(404, '{"quoteResponse": {"result": null}}')
+        if "quoteSummary" in url:
+            return _Response(200, json.dumps({"quoteSummary": {"result": [summary]}}))
+        return _Response(200, "{}")
+
+    yahoo.respond = respond
+
+    assert (await company.info("AAPL"))["sector"] == "Technology"
 
 
 async def test_info_without_a_company_summary_still_has_the_quote(yahoo, company):

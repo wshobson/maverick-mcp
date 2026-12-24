@@ -115,13 +115,31 @@ def _checked_ticker(yf: Any, symbol: str) -> Any:
     return ticker
 
 
+class _MissingIsEmpty:
+    """yfinance's HTTP client, except that JSON for a 404 is None.
+
+    `Ticker.info` joins two requests, a company summary and a quote, and treats
+    None as "nothing from this one". Any other failed request still raises.
+    """
+
+    def __init__(self, data: Any) -> None:
+        self._data = data
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._data, name)
+
+    def get_raw_json(self, *args: Any, **kwargs: Any) -> Any:
+        return _unless_missing(lambda: self._data.get_raw_json(*args, **kwargs))
+
+
 def _fetch_info(symbol: str) -> dict[str, Any]:
     """`Ticker.info`, except that a server error raises instead of leaving
-    fields out. After a 404 the plain read decides, because Yahoo has a price
-    but no company summary for some symbols."""
+    fields out. A 404 on one of its requests still leaves the other's fields,
+    because Yahoo has a price but no company summary for some symbols."""
     with _live_yahoo() as yf:
-        info = _unless_missing(lambda: yf.Ticker(symbol).info)
-    return yf.Ticker(symbol).info if info is None else info
+        ticker = yf.Ticker(symbol)
+        ticker._quote._data = _MissingIsEmpty(ticker._quote._data)
+        return ticker.info
 
 
 def plain(value: Any) -> Any:
@@ -191,7 +209,9 @@ def _fetch_options(symbol: str, expiration: str | None, today: str) -> dict[str,
         chosen = expiration or (later or expirations)[0]
         if chosen not in expirations:
             return {"expirations": expirations, "expiration": None}
-        chain = ticker.option_chain(chosen)
+        chain = _unless_missing(lambda: ticker.option_chain(chosen))
+        if chain is None:
+            return {}
     underlying = chain.underlying or {}
     return {
         "expirations": expirations,
