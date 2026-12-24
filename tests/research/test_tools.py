@@ -13,6 +13,7 @@ import pytest
 from fastmcp import Client, FastMCP
 
 from maverick.research import tools
+from maverick.research.providers.base import TIMEFRAME_DAYS
 from maverick.research.types import (
     CompanyAnalysis,
     CompanyAnalysisMetadata,
@@ -317,3 +318,39 @@ async def test_register_in_memory_client_round_trips_run_comprehensive(stub_serv
     assert result.data["status"] == "success"
     assert result.data["query"] == "AAPL outlook"
     assert stub_service.calls["run_comprehensive"][0][0] == "AAPL outlook"
+
+
+async def test_schemas_list_the_accepted_values(stub_service):
+    """The schema only informs: a wrong value still reaches the service, whose error
+    becomes the usual payload."""
+    mcp = FastMCP("test")
+    tools.register(mcp)
+    personas = ["conservative", "moderate", "aggressive", "day_trader"]
+    timeframes = list(TIMEFRAME_DAYS)
+
+    async with Client(mcp) as client:
+        listed = {
+            (tool.name.removeprefix("research_"), parameter): option["enum"]
+            for tool in await client.list_tools()
+            for parameter, schema in tool.input_schema["properties"].items()
+            for option in schema.get("anyOf", [])
+            if "enum" in option
+        }
+        await client.call_tool(
+            "research_analyze_company", {"symbol": "AAPL", "persona": "nope"}
+        )
+
+    assert listed == {
+        ("run_comprehensive", "persona"): personas,
+        ("run_comprehensive", "research_scope"): [
+            "basic",
+            "standard",
+            "comprehensive",
+            "exhaustive",
+        ],
+        ("run_comprehensive", "timeframe"): timeframes,
+        ("analyze_company", "persona"): personas,
+        ("analyze_sentiment", "timeframe"): timeframes,
+        ("analyze_sentiment", "persona"): personas,
+    }
+    assert stub_service.calls["analyze_company"][0][1]["persona"] == "nope"

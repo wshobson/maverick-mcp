@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from unittest.mock import AsyncMock
 
 import pytest
@@ -289,3 +290,165 @@ def test_all_rejected_sources_stop_before_synthesis(monkeypatch):
         for messages in llm.captured_prompts
         for message in messages
     )
+
+
+class _TaggedSearchClient(FakeSearchClient):
+    """New pages for every search, marked by which step asked: the main searches ask
+    for 5 results each, and the extra searches of a specialized step for fewer."""
+
+    def __init__(self, shared_url: str | None = None) -> None:
+        super().__init__()
+        self.shared_url = shared_url
+
+    async def search(self, query, num_results=10, timeout_budget=None):
+        self.queries.append(query)
+        kind = "main" if num_results == 5 else "extra"
+        base = f"https://{kind}-{len(self.queries)}.org"
+        urls = [f"{base}/{i}" for i in range(num_results)]
+        if self.shared_url:
+            urls[0] = self.shared_url
+        return [make_source(url=url, title=url, content=url) for url in urls]
+
+
+def _tagged_responder(messages: list) -> str:
+    """Three insights per page, each naming its page. Extra pages are bearish."""
+    if "financial research synthesizer" in str(messages[0].content):
+        return "Summary."
+    page = re.search(r"https://\S+", str(messages[-1].content))
+    assert page is not None
+    return json.dumps(
+        {
+            "KEY_INSIGHTS": [f"{page.group()} insight {i}" for i in range(3)],
+            "SENTIMENT": {
+                "direction": "bearish" if "extra" in page.group() else "bullish",
+                "confidence": 0.8,
+            },
+            "RISK_FACTORS": [f"{page.group()} risk {i}" for i in range(3)],
+            "OPPORTUNITIES": [f"{page.group()} chance {i}" for i in range(3)],
+            "CREDIBILITY": 0.9,
+            "RELEVANCE": 0.9,
+        }
+    )
+
+
+def _read_pages(llm: FakeChatModel) -> list[str]:
+    """The page each content-analysis call was given."""
+    return [
+        re.search(r"https://\S+", str(prompt[-1].content)).group()  # ty: ignore
+        for prompt in llm.captured_prompts
+        if "financial research synthesizer" not in str(prompt[0].content)
+    ]
+
+
+_EXTRA_SEARCH_RUNS = [
+    pytest.param(
+        lambda agent: agent.research_company_comprehensive(
+            "AAPL", "extra", include_competitive_analysis=True
+        ),
+        "moderate",
+        id="competitors",
+    ),
+    pytest.param(
+        lambda agent: agent.analyze_market_sentiment("AAPL", "extra"),
+        "moderate",
+        id="sentiment",
+    ),
+    pytest.param(
+        lambda agent: agent.research_topic("AAPL", "extra"),
+        "day_trader",
+        id="day_trader",
+    ),
+]
+
+
+@pytest.mark.parametrize(("run", "persona"), _EXTRA_SEARCH_RUNS)
+def test_extra_searches_reach_the_summary_and_the_results(run, persona) -> None:
+    llm = FakeChatModel(responder=_tagged_responder, captured_prompts=[])
+    agent = DeepResearchAgent(
+        llm=llm, search_clients=[_TaggedSearchClient()], persona=persona
+    )
+
+    report = asyncio.run(run(agent))
+
+    pages = _read_pages(llm)
+    assert {"main", "extra"} == {re.split(r"[/-]", page)[2] for page in pages}
+
+    # Every page that was paid for is in the summary prompt, the citations and the counts.
+    summary_prompt = str(llm.captured_prompts[-1][-1].content)
+    assert all(page in summary_prompt for page in pages)
+    assert sorted(c.url for c in report.citations) == sorted(pages)
+    assert report.sources_analyzed == len(pages)
+    assert report.findings["overall_sentiment"]["source_count"] == len(pages)
+
+    # The tools show only the first 3 to 5 points, so both kinds must be among them.
+    implications = report.findings["investment_implications"]
+    for points in (
+        report.findings["key_insights"][:3],
+        report.findings["risk_assessment"][:3],
+        implications["opportunities"][:3],
+        implications["threats"][:3],
+    ):
+        assert any("main" in point for point in points)
+        assert any("extra" in point for point in points)
+
+
+def test_a_page_found_by_both_steps_is_read_once() -> None:
+    llm = FakeChatModel(responder=_tagged_responder, captured_prompts=[])
+    client = _TaggedSearchClient(shared_url="https://shared-page.org/a")
+    agent = DeepResearchAgent(llm=llm, search_clients=[client])
+
+    report = asyncio.run(agent.analyze_market_sentiment("AAPL", "shared"))
+
+    pages = _read_pages(llm)
+    assert pages.count("https://shared-page.org/a") == 1
+    assert len(report.citations) == len(pages) == len(set(pages))
+
+
+def test_extra_searches_can_carry_a_report_on_their_own() -> None:
+    class OnlyExtraFinds(_TaggedSearchClient):
+        async def search(self, query, num_results=10, timeout_budget=None):
+            found = await super().search(query, num_results, timeout_budget)
+            return [] if num_results == 5 else found
+
+    agent = DeepResearchAgent(
+        llm=FakeChatModel(responder=_tagged_responder),
+        search_clients=[OnlyExtraFinds()],
+    )
+    report = asyncio.run(agent.analyze_market_sentiment("AAPL", "only-extra"))
+    assert report.sources_analyzed > 0
+
+
+@pytest.mark.parametrize(
+    ("max_sources", "depth", "persona", "main", "extra", "searches"),
+    [
+        pytest.param(None, "standard", "moderate", 5, 0, 2, id="no-limit"),
+        pytest.param(2, "standard", "moderate", 2, 0, 2, id="lower-than-the-depth"),
+        pytest.param(50, "standard", "moderate", 5, 0, 2, id="cannot-raise-the-depth"),
+        pytest.param(None, "standard", "day_trader", 5, 10, 7, id="extra-no-limit"),
+        pytest.param(12, "standard", "day_trader", 5, 5, 7, id="extra-one-per-search"),
+        pytest.param(8, "standard", "day_trader", 5, 3, 5, id="extra-fewer-searches"),
+        pytest.param(5, "standard", "day_trader", 5, 0, 2, id="no-room-for-extra"),
+    ],
+)
+def test_max_sources_limits_the_pages_read(
+    max_sources, depth, persona, main, extra, searches
+) -> None:
+    """Each page read is a paid model call, and so is each search on most providers, so
+    an extra search runs only when a page it finds can still be read."""
+    llm = FakeChatModel(responder=_tagged_responder, captured_prompts=[])
+    client = _TaggedSearchClient()
+    agent = DeepResearchAgent(
+        llm=llm,
+        search_clients=[client],
+        persona=persona,
+        default_depth=depth,
+        max_sources=max_sources,
+    )
+
+    report = asyncio.run(agent.research_topic("AAPL", "limit"))
+
+    pages = _read_pages(llm)
+    assert sum("main" in page for page in pages) == main
+    assert sum("extra" in page for page in pages) == extra
+    assert len(client.queries) == searches
+    assert report.sources_analyzed == len(report.citations) == main + extra

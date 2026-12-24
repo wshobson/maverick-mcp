@@ -214,7 +214,7 @@ faithfully-preserved legacy limitation (`generate_param_grid` raises
 - `strategy` (str, default: "sma_cross"): `sma_cross`, `rsi`, `macd`, `bollinger`, or `momentum`
 - `start_date`, `end_date` (str, optional)
 - `optimization_metric` (str, default: "sharpe_ratio")
-- `optimization_level` (str, default: "medium"): `coarse`, `medium`, or `fine`
+- `optimization_level` (str, default: "medium"): `coarse`, `medium`, or `fine`; any other value is an error
 - `top_n` (int, default: 10)
 
 **Returns** (`OptimizationResult`):
@@ -223,24 +223,30 @@ faithfully-preserved legacy limitation (`generate_param_grid` raises
   "symbol": "AAPL",
   "strategy": "sma_cross",
   "optimization_metric": "sharpe_ratio",
-  "best_parameters": {"fast_period": 8, "slow_period": 21},
+  "best_parameters": {"fast_period": 10, "slow_period": 30},
   "best_metric_value": 1.85,
   "best_metric_status": null,
   "top_results": [
     {
-      "parameters": {"fast_period": 8, "slow_period": 21},
+      "parameters": {"fast_period": 10, "slow_period": 30},
       "total_return": 0.28,
       "max_drawdown": -0.06,
       "total_trades": 18,
       "sharpe_ratio": 1.85
     }
   ],
-  "total_combinations_tested": 64,
-  "valid_combinations": 61,
+  "total_combinations_tested": 15,
+  "valid_combinations": 15,
   "memory_stats": null,
   "status": "success"
 }
 ```
+
+Every combination pays the same fee and slippage as `backtesting_run_backtest`,
+so a row here equals a backtest with the same parameters and dates.
+Combinations whose fast period is not below the slow period are not tested. A
+combination that never traded ranks after every one that did, for every metric.
+The same rules apply to the tuning step of `backtesting_walk_forward_analysis`.
 
 ### backtesting_walk_forward_analysis
 
@@ -485,8 +491,15 @@ boolean rather than `"status": "success"` (only the exception path returns
 
 `"method"` is `"llm"` for a successful model-backed parse or
 `"simple_degraded"` whenever it fell back to keyword parsing. `"success"`
-is `false` (with the same shape) when the parsed configuration doesn't
-validate against the matched template's required parameters.
+is `false` (with the same shape) when the model named an unknown strategy or
+left out a required parameter. `message` then says which, and `strategy` holds
+only what was read: no defaults are filled in.
+
+Keyword parsing matches whole words, so "mean reversion" is not read as RSI. It
+takes the RSI period from forms such as "RSI 21 period", "14-day RSI" or
+"RSI(21)", and reads "RSI 20/80" as the two levels. For momentum, a whole number
+from 5 to 252 is the lookback, and a percentage or a decimal is the threshold;
+numbers outside those ranges are ignored.
 
 ## Available Strategies
 
@@ -551,8 +564,26 @@ Run a backtest using an ML-enhanced strategy.
 - `model_type` (str, default: "random_forest")
 - `n_estimators` (int, default: 100)
 - `max_depth` (int, optional)
-- `learning_rate` (float, default: 0.01)
-- `adaptation_method` (str, default: "gradient"): `gradient` or `random_search`
+- `learning_rate` (float, default: 0.01): step size of the `gradient` method
+- `adaptation_method` (str, default: "gradient"): `gradient` or `random_search`; any other value is an error
+
+**The `adaptive` strategy** starts as a 10/20 SMA crossover and walks through the
+whole range in blocks of 10 bars. Before each block, once 50 bars are known, it
+scores the crossover by the Sharpe ratio of its last 50 daily returns, using
+only prices before the block, and then changes the two periods:
+
+- `gradient` scores each period one day longer and one day shorter. Half the
+  difference, times `learning_rate`, times 10 days (fast) or 20 days (slow), is
+  added to the period.
+- `random_search` draws a random change with a standard deviation of 10% for each
+  period and keeps the pair only if it scores better. The draws are seeded, so
+  the same call gives the same result.
+
+Periods stay within 2 to 50 (fast) and 5 to 200 (slow) days, are rounded for
+trading, and the fast one is kept below the slow one. Tuning runs through the
+training days, but only the test days are traded.
+`ml_metrics.final_parameters` has the periods in use at the end. A 50-day Sharpe
+ratio is noisy, so an adapted crossover can do worse than a fixed one.
 
 **Returns** (`MLBacktestResult`; `trades` rows have the same shape as
 `backtesting_run_backtest`'s):
@@ -582,6 +613,11 @@ Run a backtest using an ML-enhanced strategy.
   "status": "success"
 }
 ```
+
+`ml_metrics` also has `feature_importance` for `ml_predictor` (every feature,
+the values add up to 1), `regime_analysis` for `regime_aware`, and
+`strategy_weights` for `ensemble`, one weight for each of its two crossovers:
+`SMA Crossover (10/20)` and `SMA Crossover (5/15)`.
 
 ### backtesting_train_ml_predictor
 
@@ -632,14 +668,29 @@ Hidden Markov Model -- the name is kept for backward compatibility.
 `method="kmeans"` is real k-means clustering; `method="threshold"` is a
 zero-model rule-based classifier on trend slope and volatility. The
 returned `method` field reports what was **actually** used, which can
-differ from the request: fitting silently falls back to `"threshold"` when
-there isn't enough history to fit a genuine statistical model or the fit
-itself fails (in practice, this tool's own default 365-day lookback is
-usually *not* enough for `n_regimes=3`; use a longer `start_date`/`end_date`
-range to fit a real model). Each `recent_regime_history` entry's
+differ from the request: fitting falls back to `"threshold"` when there isn't
+enough history to fit a genuine statistical model or the fit itself fails, and
+`note` then says why (it is `null` otherwise). A fit needs
+`lookback_period + max(50, 20 * n_regimes)` daily prices, so the default
+365-day range is enough for the default arguments. On ranges under about 18
+months the training windows are closer together than on longer ones, so they
+overlap more and hold less independent evidence. Each `recent_regime_history` entry's
 `probabilities` are the fitted model's real posterior when one exists,
 otherwise an honest one-hot vector at the assigned regime -- never a
 fabricated uniform distribution.
+
+Regimes found by `hmm` and `kmeans` are numbered by the average daily return of
+their days (measured over the trailing 20 days), so 0 is always the weakest and
+the last number the strongest. The name follows from the same average:
+`Bull/Trending` above 0.1% a day, `Bear/Declining` below -0.1%, and
+`Sideways/Uncertain` in between. Regimes with the same direction get their
+yearly volatility added to the name, for example
+`"Bull/Trending (14.2% volatility)"`. The threshold rules give three regimes at
+most: `n_regimes` in the response is then 3 even if more were requested, and
+with `n_regimes=2` regime 1 is `Sideways or Bull`. The `regime_aware` strategy
+of `backtesting_run_ml_strategy_backtest` uses the same numbers and names, and
+trades its fastest SMA crossover (5/20) in regime 0, 10/30 in regime 1 and
+20/50 in regime 2.
 
 **Tool name**: `backtesting_analyze_market_regimes` (readOnlyHint: true)
 
@@ -647,7 +698,7 @@ fabricated uniform distribution.
 - `symbol` (str, required)
 - `start_date`, `end_date` (str, optional)
 - `method` (str, default: "hmm"): `hmm` (Gaussian-mixture clustering; see above), `kmeans`, or `threshold`
-- `n_regimes` (int, default: 3)
+- `n_regimes` (int, default: 3): at least 2
 - `lookback_period` (int, default: 50)
 
 **Returns** (`MarketRegimeAnalysis`):
@@ -656,6 +707,7 @@ fabricated uniform distribution.
   "symbol": "AAPL",
   "analysis_period": "2023-01-01 to 2024-01-01",
   "method": "hmm",
+  "note": null,
   "n_regimes": 3,
   "regime_names": {"0": "Bear/Declining", "1": "Sideways/Uncertain", "2": "Bull/Trending"},
   "current_regime": 2,
@@ -683,7 +735,7 @@ SMA-crossover variant) and keeps its own template name in the result, so
 `final_strategy_weights`/`strategy_performance_analysis` stay separately
 addressable per requested strategy rather than collapsing onto one shared
 key. An unknown name raises a clear error rather than being silently
-dropped.
+dropped, and so does a name listed more than once.
 
 Only the first five requested `symbols` are eligible for backtesting. A failed
 history fetch or fewer than 100 bars skips that symbol; a later symbol does not
@@ -701,7 +753,7 @@ history-fetch failure.
 **Parameters**:
 - `symbols` (list[str], required)
 - `base_strategies` (list[str], optional; defaults to `["sma_cross", "rsi", "macd"]`)
-- `weighting_method` (str, default: "performance"): `performance`, `equal`, or `volatility`
+- `weighting_method` (str, default: "performance"): `performance`, `equal`, or `volatility`; any other value is an error
 - `start_date`, `end_date` (str, optional)
 - `initial_capital` (float, default: 10000.0)
 
@@ -748,6 +800,13 @@ unsupported `optimize_strategy` or `walk_forward_analysis` target (only
 analysis that exceeds `BacktestingSettings.analysis_timeout_seconds` (120s;
 not env-configurable -- only initial capital, fees, and slippage read
 `BACKTESTING_*` env vars, see `maverick/backtesting/config.py`).
+
+Computations run in worker threads, so the server keeps answering other calls
+and the time limit applies to every tool here. The limit ends the call, not the
+thread: a step that was running, such as a very large Monte Carlo simulation,
+uses CPU until it finishes, and can delay the server's shutdown until then. At
+most four computations run at the same time; others wait, and the wait counts
+toward the limit.
 
 ## Integration Examples
 
@@ -865,8 +924,8 @@ at the last observed bar. Full, simplified, and comparison results include
 The last status is the API name for breakeven-only evidence; it does not restrict
 the trade set to closed trades. Undefined ratios are never serialized as infinity
 or substituted with zero. Profit-factor optimization ranks `no_losses` first,
-then finite ratios from highest to lowest, then no-trade and breakeven-only
-results tied last. A no-loss winner has `best_metric_value: null` and
+then finite ratios from highest to lowest, then breakeven-only results, then
+no-trade results. A no-loss winner has `best_metric_value: null` and
 `best_metric_status: no_losses`; other optimization metrics have a null status.
 If every candidate fails, the best value is also null and the result reports
 zero valid combinations. Walk-forward analysis returns an error for such a

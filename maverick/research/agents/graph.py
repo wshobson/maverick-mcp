@@ -96,6 +96,7 @@ from maverick.platform.llm import get_llm
 from maverick.research.agents import subagents, synthesis
 from maverick.research.agents.analyzer import ContentAnalyzer
 from maverick.research.agents.constants import (
+    NO_SOURCE_LIMIT,
     PERSONA_RESEARCH_FOCUS,
     RESEARCH_DEPTH_LEVELS,
 )
@@ -134,6 +135,7 @@ class DeepResearchAgent:
         search_clients: Sequence[SearchClient] = (),
         persona: Persona = "moderate",
         default_depth: ResearchDepth = "standard",
+        max_sources: int | None = None,
     ) -> None:
         """Build the agent.
 
@@ -145,11 +147,13 @@ class DeepResearchAgent:
         tier, Task 6) -- the research layers contract forbids this
         package from importing `maverick.research.providers` to
         construct one itself (see `state.py`'s `SearchClient` docstring).
+        `max_sources` limits the pages read in one run, extra searches included.
         """
         self.llm = llm if llm is not None else get_llm()
         self.search_clients: list[SearchClient] = list(search_clients)
         self.persona = persona
         self.default_depth = default_depth
+        self.max_sources = max_sources or NO_SOURCE_LIMIT
         self.content_analyzer = ContentAnalyzer(self.llm)
         self.graph = self._build_graph()
 
@@ -234,7 +238,6 @@ class DeepResearchAgent:
             "research_confidence": 0.0,
             "research_status": "planning",
             "citations": [],
-            "specialized_findings": None,
         }
 
         start = datetime.now(UTC)
@@ -348,7 +351,7 @@ class DeepResearchAgent:
         gathered = await asyncio.gather(*tasks, return_exceptions=True)
         all_results = synthesis.merge_search_results(gathered)
 
-        max_sources = depth_config["max_sources"]
+        max_sources = min(depth_config["max_sources"], self.max_sources)
         seen_urls: set[str] = set()
         unique_results = []
         for result in all_results:
@@ -386,6 +389,8 @@ class DeepResearchAgent:
         )
 
     def _route_specialized_analysis(self, state: DeepResearchState) -> str:
+        if len(state["analyzed_content"]) >= self.max_sources:
+            return "validation"  # no room to read what an extra search would find
         focus_areas = state.get("focus_areas", [])
         if any(word in focus_areas for word in ["sentiment", "news", "social"]):
             return "sentiment"
@@ -402,15 +407,19 @@ class DeepResearchAgent:
         state: DeepResearchState,
         runner,
     ) -> Command:
+        main_sources = state["analyzed_content"]
         result = await runner(
             self.content_analyzer,
             self.search_clients,
             state["persona"],
             state["research_topic"],
+            known_urls=[source.get("url", "") for source in main_sources],
+            max_sources=self.max_sources - len(main_sources),
         )
+        sources = synthesis.take_turns(main_sources, result["sources"])
         return Command(
             goto="validate_sources",
-            update={"specialized_findings": result, "research_status": "validating"},
+            update={"analyzed_content": sources, "research_status": "validating"},
         )
 
     async def _sentiment_analysis(self, state: DeepResearchState) -> Command:
@@ -467,10 +476,6 @@ class DeepResearchAgent:
         findings = synthesis.build_research_findings(
             synthesis_text, validated_sources, state["persona"]
         )
-        specialized = state.get("specialized_findings")
-        if specialized:
-            findings = synthesis.merge_specialized_findings(findings, specialized)
-
         return Command(
             goto="generate_citations",
             update={

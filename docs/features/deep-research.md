@@ -170,6 +170,9 @@ including one set through `RESEARCH_DEFAULT_TIMEFRAME`, returns an error.
 - **You.com** maps the window to its own `freshness` values, with the same
   fallback and the same gap for `3m`.
 
+`timeframe` in the result's metadata names the window the search applied. It is
+`null` when the search covered all dates.
+
 ### BYOK LLM
 
 `maverick.platform.llm` (added in this phase, shared by `research_*` and
@@ -223,6 +226,9 @@ Registered research tools (`readOnlyHint: true`, `openWorldHint: true` --
 every call reaches an external service: the configured search backend and
 the configured BYOK LLM):
 
+`persona` and `research_scope` accept the values listed below in any letter case.
+Any other value returns an error that lists them.
+
 ### `research_run_comprehensive`
 
 Run comprehensive web-search-backed research on a financial topic.
@@ -233,11 +239,11 @@ Run comprehensive web-search-backed research on a financial topic.
   `day_trader`
 - `research_scope` (str, optional): `basic`, `standard`, `comprehensive`,
   or `exhaustive` (default: `standard`)
-- `max_sources` (int, optional, default: 10) -- **advisory/echo-only**, see
-  note below
-- `timeframe` (str, optional): `1d`, `1w`, `1m`, `3m`. When omitted, Exa applies
-  no date filter and SearXNG uses `RESEARCH_DEFAULT_TIMEFRAME`; see
-  [Search window](#search-window)
+- `max_sources` (int, optional): limit on the sources read, see
+  [Limiting the sources read](#limiting-the-sources-read)
+- `timeframe` (str, optional): `1d`, `1w`, `1m`, `3m`, `1y`. When omitted, Exa
+  applies no date filter, and SearXNG and You.com use
+  `RESEARCH_DEFAULT_TIMEFRAME`; see [Search window](#search-window)
 
 ### `research_analyze_company`
 
@@ -248,10 +254,9 @@ Run comprehensive research on a specific company.
 - `include_competitive_analysis` (bool, default: `false`)
 - `persona` (str, optional)
 
-Runs at a fixed `standard` depth, `1m` timeframe, 10-source budget --
-matching the legacy `company_comprehensive_research` override behavior. The
-`1m` is only reported in the result; [Search window](#search-window) describes
-what the search applies.
+Runs at a fixed `standard` depth with a 10-source budget -- matching the legacy
+`company_comprehensive_research` override behavior. It takes no `timeframe`;
+[Search window](#search-window) describes what the search applies.
 
 ### `research_analyze_sentiment`
 
@@ -265,16 +270,21 @@ Analyze market sentiment for a specific topic or sector.
 Runs at a fixed `basic` depth, 8-source budget -- matching the legacy
 `analyze_market_sentiment` override behavior.
 
-### `max_sources` is advisory, not a control knob
+### Limiting the sources read
 
-The ported `DeepResearchAgent`'s public methods have no `max_sources`
-parameter: `research_scope`/depth is the sole source-count control (each
-depth level maps to a fixed `max_sources` internally). The caller-supplied
-`max_sources` is recorded in the response metadata for API/observability
-parity with the legacy shape, but it does not change how many sources are
-actually fetched -- depth does. This mirrors what the live legacy tool
-already did in practice (its own source-reduction optimization step never
-actually fired through the exposed tool).
+Each source read is one LLM call. `research_scope` sets how many the main
+searches may use (`basic` 3, `standard` 5, `comprehensive` 10, `exhaustive` 15).
+The extra searches add up to 5 more sources for competitors, and up to 10 more for
+sentiment and the `day_trader` persona.
+
+`max_sources` limits the total, extra searches included. It cannot raise the
+number a scope allows. The main searches are served first, and extra searches run
+only if a page they find can still be read. `RESEARCH_DEFAULT_MAX_SOURCES` sets a
+limit for calls that pass none. The company and sentiment tools have fixed limits
+of 10 and 8.
+
+`max_sources_requested` and `max_sources_optimized` in the metadata both hold the
+limit that applied, or `null` when there was none.
 
 ### Response shape
 
@@ -314,7 +324,10 @@ citation list; citations alone are not the graph's source-validation check.
    validates and scores sources (credibility, relevance, financial
    relevance, domain authoritativeness), optionally routes to a specialized
    subagent (fundamental/sentiment/competitive), and synthesizes findings
-   with the configured LLM.
+   with the configured LLM. The subagent's sources join the main ones before
+   validation, so they count in the summary, sentiment, confidence, and
+   citations. Pages the main searches already found are not read twice, and the
+   listed insights, risks, and opportunities take turns between sources.
    The company tool selects the competitive branch when
    `include_competitive_analysis=true`.
 5. Adapt the typed `ResearchReport` into the tool-facing envelope (or a

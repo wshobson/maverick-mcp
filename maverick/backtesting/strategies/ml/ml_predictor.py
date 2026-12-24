@@ -116,6 +116,7 @@ class MLPredictor:
 
             # Train model
             self.model.fit(features_scaled, target)
+            self._feature_names = [str(column) for column in features.columns]
             self.is_trained = True
 
             # Calculate training metrics
@@ -136,14 +137,7 @@ class MLPredictor:
 
             # Feature importance (if available)
             if hasattr(self.model, "feature_importances_"):
-                # Convert numpy floats to Python floats
-                feature_importance = {
-                    str(col): float(imp)
-                    for col, imp in zip(
-                        features.columns, self.model.feature_importances_, strict=False
-                    )
-                }
-                metrics["feature_importance"] = feature_importance
+                metrics["feature_importance"] = self.get_feature_importance()
 
             logger.info(f"Model trained successfully: {metrics}")
             return metrics
@@ -225,8 +219,10 @@ class MLPredictor:
         ):
             return {}
 
-        feature_names = self.feature_extractor.extract_all_features(
-            pd.DataFrame()  # Empty DataFrame to get column names
-        ).columns
-
-        return dict(zip(feature_names, self.model.feature_importances_, strict=False))
+        # Convert numpy floats to Python floats
+        return {
+            name: float(importance)
+            for name, importance in zip(
+                self._feature_names, self.model.feature_importances_, strict=True
+            )
+        }

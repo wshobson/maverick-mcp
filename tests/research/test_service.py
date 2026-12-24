@@ -14,6 +14,7 @@ no LLM/Exa calls -- the injectable-agent seam is exactly what makes that possibl
 from __future__ import annotations
 
 import asyncio
+import re
 from typing import Any
 
 import pytest
@@ -302,30 +303,100 @@ async def test_run_comprehensive_defaults_persona_and_depth_from_settings(
     assert result.research_metadata.scope == "standard"
 
 
-async def test_run_comprehensive_invalid_persona_and_scope_fall_back_to_defaults(
-    configured_llm,
+@pytest.mark.parametrize(
+    ("call", "message"),
+    [
+        pytest.param(
+            lambda s: s.run_comprehensive("chips", research_scope="deep"),
+            "Unknown research_scope 'deep'. Use one of: basic, standard, "
+            "comprehensive, exhaustive.",
+            id="research_scope",
+        ),
+        pytest.param(
+            lambda s: s.run_comprehensive("chips", persona="bold"),
+            "Unknown persona 'bold'. Use one of: conservative, moderate, "
+            "aggressive, day_trader.",
+            id="comprehensive-persona",
+        ),
+        pytest.param(
+            lambda s: s.analyze_company("AAPL", persona="bold"),
+            "Unknown persona 'bold'",
+            id="company-persona",
+        ),
+        pytest.param(
+            lambda s: s.analyze_sentiment("chips", persona="bold"),
+            "Unknown persona 'bold'",
+            id="sentiment-persona",
+        ),
+    ],
+)
+async def test_unknown_persona_or_scope_is_rejected_before_searching(
+    configured_llm, call, message
 ):
     agent = FakeAgent(report=_fixture_report())
-    service = _service(agent)
+
+    with pytest.raises(ValueError, match=re.escape(message)):
+        await call(_service(agent))
+    assert agent.calls == []
+
+
+async def test_persona_and_scope_work_in_any_letter_case(configured_llm):
+    service = _service(FakeAgent(report=_fixture_report()))
 
     result = await service.run_comprehensive(
-        "semiconductors outlook", persona="nonsense", research_scope="nonsense"
+        "chips", persona=" Day_Trader ", research_scope="BASIC"
     )
 
     assert isinstance(result, ComprehensiveResearchResult)
-    assert result.research_metadata.persona == "moderate"
-    assert result.research_metadata.scope == "standard"
+    assert result.research_metadata.persona == "day_trader"
+    assert result.research_metadata.scope == "basic"
 
 
-async def test_run_comprehensive_max_sources_defaults_from_settings(configured_llm):
+@pytest.mark.parametrize(
+    ("call", "settings", "limit"),
+    [
+        pytest.param(
+            lambda s: s.run_comprehensive("chips", max_sources=3), {}, 3, id="argument"
+        ),
+        pytest.param(
+            lambda s: s.run_comprehensive("chips"),
+            {"default_max_sources": 7},
+            7,
+            id="server-setting",
+        ),
+        pytest.param(lambda s: s.run_comprehensive("chips"), {}, None, id="none"),
+        pytest.param(lambda s: s.analyze_company("AAPL"), {}, 10, id="company"),
+        pytest.param(lambda s: s.analyze_sentiment("chips"), {}, 8, id="sentiment"),
+    ],
+)
+async def test_source_limit_reaches_the_agent_and_the_metadata(
+    configured_llm, call, settings, limit
+):
+    built: list[dict[str, Any]] = []
+
+    def agent_factory(**kwargs: Any) -> FakeAgent:
+        built.append(kwargs)
+        return FakeAgent(report=_fixture_report())
+
+    result = await call(
+        ResearchService(
+            settings=_configured_settings(**settings), agent_factory=agent_factory
+        )
+    )
+
+    assert built[0]["max_sources"] == limit
+    metadata = getattr(result, "research_metadata", None) or result.analysis_metadata
+    assert metadata.max_sources_requested == limit
+    assert metadata.max_sources_optimized == limit
+
+
+@pytest.mark.parametrize("max_sources", [0, -1])
+async def test_max_sources_below_one_is_rejected(configured_llm, max_sources):
     agent = FakeAgent(report=_fixture_report())
-    service = _service(agent)
 
-    result = await service.run_comprehensive("AAPL outlook")
-
-    assert isinstance(result, ComprehensiveResearchResult)
-    assert result.research_metadata.max_sources_requested == 10
-    assert result.research_metadata.max_sources_optimized == 10
+    with pytest.raises(ValueError, match="max_sources must be 1 or more"):
+        await _service(agent).run_comprehensive("chips", max_sources=max_sources)
+    assert agent.calls == []
 
 
 # ---------------------------------------------------------------------------
@@ -358,7 +429,7 @@ async def test_analyze_company_success_pins_real_report_fields(configured_llm):
     assert result.analysis_metadata.analysis_type == "company_comprehensive"
     # Fixed overrides from settings, not caller input.
     assert result.analysis_metadata.scope == "standard"
-    assert result.analysis_metadata.timeframe == "1m"
+    assert result.analysis_metadata.timeframe is None  # Exa searches all dates
     assert result.analysis_metadata.max_sources_requested == 10
 
     method, kwargs = agent.calls[0]
@@ -544,7 +615,7 @@ async def test_default_agent_factory_picks_the_searxng_provider(monkeypatch):
     captured: dict[str, Any] = {}
 
     class _StubAgent:
-        def __init__(self, *, search_clients, persona, default_depth) -> None:
+        def __init__(self, *, search_clients, **_kwargs) -> None:
             captured["clients"] = search_clients
 
     monkeypatch.setattr("maverick.research.service.DeepResearchAgent", _StubAgent)
@@ -581,7 +652,7 @@ async def test_youcom_request_freshness(
 
     clients = []
 
-    def build_agent(*, search_clients, persona, default_depth):
+    def build_agent(*, search_clients, **_kwargs):
         clients.extend(search_clients)
         return FakeAgent(report=_fixture_report())
 
@@ -603,7 +674,7 @@ async def test_default_agent_factory_picks_exa_by_default(monkeypatch):
     captured: dict[str, Any] = {}
 
     class _StubAgent:
-        def __init__(self, *, search_clients, persona, default_depth) -> None:
+        def __init__(self, *, search_clients, **_kwargs) -> None:
             captured["clients"] = search_clients
 
     monkeypatch.setattr("maverick.research.service.DeepResearchAgent", _StubAgent)
@@ -680,7 +751,7 @@ async def test_request_timeframe_reaches_the_search_provider(
 ):
     clients: list[Any] = []
 
-    def build_agent(*, search_clients, persona, default_depth):
+    def build_agent(*, search_clients, **_kwargs):
         clients.extend(search_clients)
         return FakeAgent(report=_fixture_report())
 
@@ -698,3 +769,40 @@ async def test_request_timeframe_reaches_the_search_provider(
     exa, searxng = clients
     assert exa.timeframe == exa_timeframe
     assert searxng.time_range == searxng_range
+
+
+@pytest.mark.parametrize(
+    ("backend", "timeframe", "reported"),
+    [
+        ("exa", None, None),
+        ("exa", "3m", "3m"),
+        ("searxng", None, "1m"),
+        ("searxng", "1w", "1w"),
+        ("searxng", "3m", None),
+        ("youcom", None, "1m"),
+        ("youcom", "3m", None),
+    ],
+)
+async def test_metadata_names_the_window_the_search_really_used(
+    configured_llm, backend, timeframe, reported
+):
+    """`None` means all dates: Exa gets no window unless the caller asks for one, and
+    SearXNG and You.com have no filter for three months."""
+    service = _service(
+        FakeAgent(report=_fixture_report()),
+        search_backend=backend,
+        searxng_base_url="http://searx.local:8080",
+    )
+
+    research = await service.run_comprehensive("chips", timeframe=timeframe)
+    assert isinstance(research, ComprehensiveResearchResult)
+    assert research.research_metadata.timeframe == reported
+
+    if timeframe is None:
+        company = await service.analyze_company("AAPL")
+        assert isinstance(company, CompanyResearchResult)
+        assert company.analysis_metadata.timeframe == reported
+    else:
+        sentiment = await service.analyze_sentiment("chips", timeframe=timeframe)
+        assert isinstance(sentiment, SentimentAnalysisResult)
+        assert sentiment.analysis_metadata.timeframe == reported

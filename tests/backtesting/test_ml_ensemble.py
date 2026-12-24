@@ -117,9 +117,17 @@ class TestStrategyEnsemble:
         np.testing.assert_allclose(ensemble.weights, [0.5, 0.5])
         assert ensemble.last_rebalance == 25
 
+    def test_rejects_two_strategies_with_the_same_name(self):
+        """Weights and results are reported by name, so a repeated name would hide
+        one strategy behind the other."""
+        with pytest.raises(ValueError, match="more than once: S1"):
+            StrategyEnsemble(
+                [SilentStrategy("S1"), SilentStrategy("S2"), SilentStrategy("S1")]
+            )
+
     def test_generate_signals_shape(self, ohlcv):
         ensemble = StrategyEnsemble(
-            [MockStrategy(step=15), MockStrategy(step=21)], rebalance_frequency=20
+            [MockStrategy(step=15), SilentStrategy("Silent")], rebalance_frequency=20
         )
         entry, exit_ = ensemble.generate_signals(ohlcv)
         assert len(entry) == len(exit_) == len(ohlcv)

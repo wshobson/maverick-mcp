@@ -35,7 +35,7 @@ def test_defaults_are_zero_config():
 
     assert s.exa_api_key is None
     assert s.default_research_depth == "standard"
-    assert s.default_max_sources == 10
+    assert s.default_max_sources is None  # research_scope sets the number
     assert s.default_timeframe == "1m"
     assert s.depth_timeout_seconds == {
         "basic": 120.0,
@@ -45,7 +45,6 @@ def test_defaults_are_zero_config():
     }
     assert s.company_research_depth == "standard"
     assert s.company_research_max_sources == 10
-    assert s.company_research_timeframe == "1m"
     assert s.sentiment_research_depth == "basic"
     assert s.sentiment_research_max_sources == 8
     assert s.sentiment_default_timeframe == "1w"

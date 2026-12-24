@@ -3,8 +3,9 @@
 
 Ports `StrategyParser` from `maverick_mcp/backtesting/strategies/parser.py`.
 `parse_simple` -- pure keyword/regex matching against `STRATEGY_TEMPLATES`,
-zero dependencies -- is copied verbatim, including its private
-`_parse_*_strategy` helpers. It is the only method the legacy `parse_strategy`
+zero dependencies -- keeps the legacy structure and its private
+`_parse_*_strategy` helpers, but matches keywords as whole words, reads the RSI
+period, and accepts any number for momentum. It is the only method the legacy `parse_strategy`
 MCP tool ever called: `parse_with_llm` existed in the class but its `llm`
 constructor argument was never wired to any configuration anywhere in the
 legacy call graph (confirmed by `git log --all -p` over the legacy file and
@@ -37,6 +38,27 @@ from typing import Any
 
 from .templates import STRATEGY_TEMPLATES
 
+# An RSI period named as such: "21 period", "period of 21", "21-day RSI",
+# "RSI 21 day", "RSI(21)".
+_RSI_PERIOD = re.compile(
+    r"(\d+)[\s-]*(?:day[\s-]+|bar[\s-]+)?period"
+    r"|period(?:\s+of)?\s+(\d+)"
+    r"|(\d+)[\s-]*(?:day|bar)s?\s+rsi"
+    r"|rsi[\s-]*(\d+)[\s-]*(?:day|bar)"
+    r"|rsi\s*\(\s*(\d+)"
+)
+# A bare number after the name, as in "RSI 21", can be a period or a level.
+_RSI_BARE_NUMBER = re.compile(r"rsi[\s-]*(\d+)")
+
+
+def _has_word(text: str, *words: str) -> bool:
+    """Whether `text` holds one of `words`, or its plural, as a whole word.
+
+    Only letters extend a word, so "SMA50" and "sma_cross" hold "sma", and
+    "smart" and "reversion" do not hold "sma" and "rsi".
+    """
+    return any(re.search(rf"(?<![a-z]){word}s?(?![a-z])", text) for word in words)
+
 
 class StrategyParser:
     """Parser for converting natural language into a strategy type + parameters."""
@@ -56,21 +78,25 @@ class StrategyParser:
         description_lower = description.lower()
 
         # Try to match known strategy patterns
-        if "sma" in description_lower or "moving average cross" in description_lower:
+        if (
+            _has_word(description_lower, "sma")
+            or "moving average cross" in description_lower
+            and not _has_word(description_lower, "ema", "exponential")
+        ):
             return self._parse_sma_strategy(description)
-        elif "rsi" in description_lower:
+        elif _has_word(description_lower, "rsi"):
             return self._parse_rsi_strategy(description)
-        elif "macd" in description_lower:
+        elif _has_word(description_lower, "macd"):
             return self._parse_macd_strategy(description)
-        elif "bollinger" in description_lower or "band" in description_lower:
+        elif _has_word(description_lower, "bollinger", "band"):
             return self._parse_bollinger_strategy(description)
-        elif "momentum" in description_lower:
+        elif _has_word(description_lower, "momentum"):
             return self._parse_momentum_strategy(description)
-        elif "ema" in description_lower or "exponential" in description_lower:
+        elif _has_word(description_lower, "ema", "exponential"):
             return self._parse_ema_strategy(description)
-        elif "breakout" in description_lower or "channel" in description_lower:
+        elif _has_word(description_lower, "breakout", "channel"):
             return self._parse_breakout_strategy(description)
-        elif "mean reversion" in description_lower or "reversion" in description_lower:
+        elif _has_word(description_lower, "reversion"):
             return self._parse_mean_reversion_strategy(description)
         else:
             # Default to momentum if no clear match
@@ -98,22 +124,32 @@ class StrategyParser:
 
     def _parse_rsi_strategy(self, description: str) -> dict[str, Any]:
         """Parse RSI strategy from description."""
-        numbers = re.findall(r"\d+", description)
-
+        text = description.lower()
         params = dict(self.templates["rsi"]["parameters"])
 
-        # Look for period
-        for _i, num in enumerate(numbers):
-            num_val = int(num)
-            # Period is typically 7-21
-            if 5 <= num_val <= 30 and "period" not in params:
-                params["period"] = num_val
+        match = _RSI_PERIOD.search(text)
+        if match is None:
+            match = _RSI_BARE_NUMBER.search(text)
+            if match is not None:
+                number = int(match.group(1))
+                rest = [int(n) for n in re.findall(r"\d+", text[match.end() :])]
+                # "RSI 20/80" and "RSI 30" give levels, not a period.
+                paired = bool(rest) and min(rest) > 35
+                if not (number < 15 or (number < 25 and not paired)):
+                    match = None
+        if match is not None:
+            period = int(next(group for group in match.groups() if group))
+            if period >= 2:
+                params["period"] = period
+                text = text[: match.start()] + text[match.end() :]
+
+        for number in map(int, re.findall(r"\d+", text)):
             # Oversold is typically 20-35
-            elif 15 <= num_val <= 35:
-                params["oversold"] = num_val
+            if 15 <= number <= 35:
+                params["oversold"] = number
             # Overbought is typically 65-85
-            elif 65 <= num_val <= 85:
-                params["overbought"] = num_val
+            elif 65 <= number <= 85:
+                params["overbought"] = number
 
         return {
             "strategy_type": "rsi",
@@ -156,20 +192,18 @@ class StrategyParser:
 
     def _parse_momentum_strategy(self, description: str) -> dict[str, Any]:
         """Parse momentum strategy from description."""
-        numbers = re.findall(r"\d+\.?\d*", description)
-
         params = dict(self.templates["momentum"]["parameters"])
-        for num in numbers:
+        for num, percent in re.findall(r"(\d+\.?\d*)\s*(%?)", description):
             num_val = float(num)
-            # Lookback is typically 10-50
-            if num_val == int(num_val) and 5 <= num_val <= 100:
+            # Percentage notation is a threshold (e.g., "5%" -> 0.05)
+            if percent:
+                params["threshold"] = num_val / 100
+            # Lookback is typically 10-50, and at most a year of trading days
+            elif num_val == int(num_val) and 5 <= num_val <= 252:
                 params["lookback"] = int(num_val)
             # Threshold is typically 0.01-0.20
             elif 0.001 <= num_val <= 0.5:
                 params["threshold"] = num_val
-            # Handle percentage notation (e.g., "5%" -> 0.05)
-            elif description[description.find(str(num)) + len(str(num))] == "%":
-                params["threshold"] = num_val / 100
 
         return {
             "strategy_type": "momentum",
@@ -334,3 +368,14 @@ class StrategyParser:
 
         # Check if all required parameters are present
         return required_params.issubset(provided_params)
+
+    def explain_invalid(self, config: dict[str, Any]) -> str:
+        """Say why `validate_strategy` refused `config`."""
+        strategy_type = config.get("strategy_type")
+        if strategy_type not in self.templates:
+            return f"unknown strategy type {strategy_type!r}"
+        required = self.templates[strategy_type]["parameters"]
+        missing = [
+            name for name in required if name not in config.get("parameters", {})
+        ]
+        return f"missing parameters: {', '.join(missing)}"

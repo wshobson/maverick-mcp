@@ -141,7 +141,7 @@ async def test_optimize_strategy_returns_typed_result(ohlcv):
 
     assert isinstance(result, OptimizationResult)
     assert result.symbol == "AAPL"
-    assert result.total_combinations_tested == 9  # 3 fast x 3 slow, coarse grid
+    assert result.total_combinations_tested == 8  # 3 fast x 3 slow, less 20/20
     assert len(result.top_results) <= 3
 
 
@@ -446,6 +446,52 @@ async def test_run_ml_strategy_backtest_each_branch(ohlcv, strategy_type):
     assert result.ml_metrics["strategy_type"] == strategy_type
 
 
+async def test_run_ml_strategy_backtest_adaptive_arguments_have_an_effect(ohlcv):
+    service = _service(StubMarketData(ohlcv))
+
+    async def equity(**kwargs):
+        result = await service.run_ml_strategy_backtest(
+            "AAPL", strategy_type="adaptive", **kwargs
+        )
+        assert result.ml_metrics["final_parameters"].keys() == {
+            "fast_period",
+            "slow_period",
+        }
+        assert len(result.equity_curve) == 80  # the test days only
+        return result.equity_curve
+
+    slow = await equity(learning_rate=0.01)
+    fast = await equity(learning_rate=0.1)
+    random = await equity(adaptation_method="random_search")
+
+    assert slow != fast
+    assert random not in (slow, fast)
+    assert random == await equity(adaptation_method="random_search")  # seeded
+
+    with pytest.raises(ValueError, match="Use one of: gradient, random_search"):
+        await equity(adaptation_method="newton")
+
+
+async def test_run_ml_strategy_backtest_reports_feature_importance(ohlcv):
+    service = _service(StubMarketData(ohlcv))
+
+    result = await service.run_ml_strategy_backtest("AAPL", n_estimators=10)
+
+    importance = result.ml_metrics["feature_importance"]
+    assert importance == result.ml_metrics["training_metrics"]["feature_importance"]
+    assert importance
+
+
+async def test_run_ml_strategy_backtest_ensemble_reports_every_weight(ohlcv):
+    service = _service(StubMarketData(ohlcv))
+
+    result = await service.run_ml_strategy_backtest("AAPL", strategy_type="ensemble")
+
+    weights = result.ml_metrics["strategy_weights"]
+    assert list(weights) == ["SMA Crossover (10/20)", "SMA Crossover (5/15)"]
+    assert sum(weights.values()) == pytest.approx(1.0)
+
+
 async def test_run_ml_strategy_backtest_rejects_unsupported_type(ohlcv):
     service = _service(StubMarketData(ohlcv))
 
@@ -520,13 +566,15 @@ async def test_analyze_market_regimes_reports_actual_fallback_method():
     "threshold" method. The reported `method` field must reflect that actual
     fallback, not the originally-requested "hmm"/"kmeans" -- previously it
     always echoed the request, misrepresenting what was actually used."""
-    service = _service(StubMarketData(_make_ohlcv(150)))
+    service = _service(StubMarketData(_make_ohlcv(105)))
 
     result = await service.analyze_market_regimes(
         "AAPL", method="hmm", lookback_period=50
     )
 
     assert result.method == "threshold"
+    assert result.note is not None
+    assert "'hmm'" in result.note and "105" in result.note
     # Every probability entry must be the exact one-hot vector at its own
     # `regime` -- never the previous fabricated uniform [1/3, 1/3, 1/3], and
     # not merely "sums to 1 with a max of 1" (which a non-one-hot vector
@@ -535,6 +583,58 @@ async def test_analyze_market_regimes_reports_actual_fallback_method():
         expected = [0.0, 0.0, 0.0]
         expected[entry.regime] = 1.0
         assert entry.probabilities == expected
+
+
+async def test_analyze_market_regimes_default_call_runs_the_default_method():
+    """A default call covers 365 calendar days, about 250 bars."""
+    service = _service(StubMarketData(_make_ohlcv(250)))
+
+    result = await service.analyze_market_regimes("AAPL")
+
+    assert result.method == "hmm"
+    assert result.note is None
+
+
+@pytest.mark.parametrize(
+    ("n_regimes", "reported", "bars"), [(2, 2, 250), (3, 3, 250), (5, 3, 250)]
+)
+async def test_analyze_market_regimes_threshold_with_any_regime_count(
+    n_regimes, reported, bars
+):
+    service = _service(StubMarketData(_make_ohlcv(bars)))
+
+    result = await service.analyze_market_regimes(
+        "AAPL", method="threshold", n_regimes=n_regimes
+    )
+
+    assert result.method == "threshold"
+    assert result.note is None  # nothing fell back: this is what was asked for
+    assert result.n_regimes == reported
+    assert list(result.regime_names) == list(range(reported))
+    assert list(result.regime_counts) == list(range(reported))
+    assert sum(result.regime_percentages.values()) == pytest.approx(100)
+    assert all(len(e.probabilities) == reported for e in result.recent_regime_history)
+
+
+async def test_analyze_market_regimes_two_regimes_survive_the_fallback(monkeypatch):
+    def _broken_fit(self, X):
+        raise ValueError("singular covariance")
+
+    monkeypatch.setattr("sklearn.mixture.GaussianMixture.fit", _broken_fit)
+    service = _service(StubMarketData(_make_ohlcv(250)))
+
+    result = await service.analyze_market_regimes("AAPL", n_regimes=2)
+
+    assert result.method == "threshold"
+    assert result.note is not None and "singular covariance" in result.note
+    assert result.n_regimes == 2
+
+
+async def test_analyze_market_regimes_rejects_a_single_regime(ohlcv):
+    service = _service(StubMarketData(ohlcv))
+
+    with pytest.raises(ValueError, match="n_regimes must be at least 2"):
+        await service.analyze_market_regimes("AAPL", n_regimes=1)
 
 
 # ---------------------------------------------------------------------------
@@ -575,6 +675,28 @@ async def test_create_strategy_ensemble_raises_clearly_for_unknown_base_strategy
         await service.create_strategy_ensemble(
             ["AAPL"], base_strategies=["not_a_strategy"]
         )
+
+
+async def test_create_strategy_ensemble_rejects_a_repeated_strategy(ohlcv):
+    market_data = StubMarketData(ohlcv)
+
+    with pytest.raises(ValueError, match="more than once: SMA Crossover"):
+        await _service(market_data).create_strategy_ensemble(
+            ["AAPL"], base_strategies=["sma_cross", "rsi", "sma_cross"]
+        )
+    assert market_data.calls == []
+
+
+async def test_create_strategy_ensemble_rejects_unknown_weighting_method(ohlcv):
+    market_data = StubMarketData(ohlcv)
+
+    with pytest.raises(
+        ValueError, match="'magic'. Use one of: performance, equal, volatility"
+    ):
+        await _service(market_data).create_strategy_ensemble(
+            ["AAPL"], weighting_method="magic"
+        )
+    assert market_data.calls == []
 
 
 async def test_create_strategy_ensemble_rsi_and_macd_use_real_signal_logic(ohlcv):

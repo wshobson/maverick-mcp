@@ -151,6 +151,98 @@ class TestMarketRegimeDetector:
         assert det.requested_method == "kmeans"
 
 
+def _legs(*daily_returns: float, n: int = 150, noise: float = 0.004, seed: int = 5):
+    """One price series made of legs with the given average daily returns."""
+    rng = np.random.default_rng(seed)
+    returns = np.concatenate([rng.normal(mean, noise, n) for mean in daily_returns])
+    close = 100 * np.cumprod(1 + returns)
+    size = len(close)
+    return pd.DataFrame(
+        {
+            "close": close,
+            "high": close * (1 + rng.uniform(0.001, 0.02, size)),
+            "low": close * (1 - rng.uniform(0.001, 0.02, size)),
+            "volume": rng.integers(1_000_000, 5_000_000, size),
+        }
+    )
+
+
+@pytest.mark.parametrize("method", ["kmeans", "hmm"])
+class TestRegimeNaming:
+    """Clusters are numbered and named from their own statistics, never from the
+    arbitrary order in which the estimator lists them."""
+
+    @pytest.mark.parametrize("seed", range(6))
+    def test_numbers_follow_the_mean_return(self, method, seed):
+        data = _legs(0.006, -0.006, 0.0)
+        det = MarketRegimeDetector(method=method, n_regimes=3, random_state=seed)
+        det.fit_regimes(data)
+        assert det.method == method
+
+        trailing_mean = data["close"].pct_change().rolling(20).mean()
+        by_regime: dict[int, list[float]] = {0: [], 1: [], 2: []}
+        for i in range(50, len(data), 5):
+            window = data.iloc[i - 50 : i + 1]
+            regime = det.detect_current_regime(window)
+            by_regime[regime].append(trailing_mean.iloc[i])
+            assert int(np.argmax(det.get_regime_probabilities(window))) == regime
+        means = [np.mean(values) for values in by_regime.values() if values]
+        assert len(means) >= 2 and means == sorted(means)
+
+        assert det.detect_current_regime(data.iloc[90:141]) == 2  # the rising leg
+        assert det.regime_names[0].startswith("Bear/Declining")
+        assert det.regime_names[2].startswith("Bull/Trending")
+
+    def test_no_bear_label_when_every_regime_rose(self, method):
+        det = MarketRegimeDetector(method=method, n_regimes=3, random_state=0)
+        det.fit_regimes(_legs(0.004, 0.008, 0.012))
+
+        assert det.method == method
+        names = list(det.regime_names.values())
+        assert not any("Bear" in name for name in names)
+        assert len(set(names)) == 3  # same direction: told apart by volatility
+
+    @pytest.mark.parametrize("n_regimes", [2, 4])
+    def test_every_regime_has_a_name(self, method, n_regimes):
+        det = MarketRegimeDetector(method=method, n_regimes=n_regimes, random_state=0)
+        det.fit_regimes(_legs(0.006, -0.006, 0.0, 0.003))
+
+        assert det.method == method
+        assert list(det.regime_names) == list(range(n_regimes))
+
+
+def test_threshold_with_two_regimes_never_returns_a_third():
+    det = MarketRegimeDetector(method="threshold", n_regimes=2)
+    rising = pd.DataFrame({"close": np.linspace(100, 130, 25)})
+
+    assert det.detect_current_regime(rising) == 1
+    assert det.regime_names == {0: "Bear/Declining", 1: "Sideways or Bull"}
+
+
+def test_threshold_rules_give_at_most_three_regimes():
+    det = MarketRegimeDetector(method="threshold", n_regimes=5)
+
+    assert list(det.regime_names) == [0, 1, 2]
+
+
+def test_fit_samples_more_often_when_the_history_is_short(ohlcv):
+    """250 bars (a year) hold 60 windows at a spacing of three bars, not of five."""
+    det = MarketRegimeDetector(method="hmm", n_regimes=3, random_state=0)
+    det.fit_regimes(ohlcv.iloc[:250])
+
+    assert det.method == "hmm"
+    assert det.fallback_reason is None
+
+
+def test_fallback_reason_gives_the_days_needed(ohlcv):
+    det = MarketRegimeDetector(method="hmm", n_regimes=3, random_state=0)
+    det.fit_regimes(ohlcv.iloc[:105])
+
+    assert det.method == "threshold"
+    assert det.fallback_reason is not None
+    assert "105" in det.fallback_reason and "110" in det.fallback_reason
+
+
 class TestRegimeProbabilities:
     """Regression tests for the uniform-probability defect:
     `get_regime_probabilities` must return the fitted model's real posterior
@@ -295,3 +387,24 @@ class TestRegimeAwareStrategy:
 
         strategy.fit_regime_detector(ohlcv)
         assert detector.method == "kmeans"
+
+    def test_regime_names_come_from_the_fitted_detector(self):
+        """Each regime trades its own strategy, so the number and the name must
+        both follow the regime's returns."""
+        data = _legs(0.006, -0.006, 0.0)
+        strategies = {
+            0: SilentStrategy("Falling"),
+            1: SilentStrategy("Flat"),
+            2: SilentStrategy("Rising"),
+        }
+        strategy = RegimeAwareStrategy(
+            regime_strategies=dict(strategies),
+            regime_detector=MarketRegimeDetector(method="kmeans", random_state=3),
+        )
+        strategy.fit_regime_detector(data)
+        strategy.generate_signals(data.iloc[150:300])  # the falling leg
+
+        assert strategy.get_active_strategy().name == "Falling"
+        analysis = strategy.get_regime_analysis()
+        assert analysis["current_regime"] == strategy.regime_detector.regime_names[0]
+        assert analysis["current_regime"].startswith("Bear/Declining")

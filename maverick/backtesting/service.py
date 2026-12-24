@@ -23,6 +23,9 @@ Design notes (see the exec plan / task report for full rationale):
   lowercase `"close"`/`"volume"` with no fallback. `_fetch_frame` lowercases on fetch, mirroring
   legacy `VectorBTEngine.get_historical_data`'s own `data.columns = [c.lower() for c in ...]`.
   It also raises a clear `ValueError` for an empty fetch before any engine/strategy call.
+- **Threads.** Every computation runs in a worker thread through
+  `service_support.in_worker_thread`; its docstring says why that is safe and what the time
+  limit can and cannot stop. Price fetches stay on the event loop.
 - **Date-range semantics.** Each method preserves its own legacy tool's exact default-lookback
   (365/730/1095 days) and fetches exactly `[start, end]`, no warmup padding -- legacy never
   padded either.
@@ -53,6 +56,7 @@ from maverick.backtesting.service_ml import _ExtendedBacktestingMixin
 from maverick.backtesting.service_support import (
     failure_reasons,
     gather_bounded,
+    in_worker_thread,
     merge_parameters,
     resolve_dates,
     signal_fn_for,
@@ -94,8 +98,8 @@ class BacktestingService(_ExtendedBacktestingMixin):
 
     async def _run(self, coro: Any) -> Any:
         """Apply `settings.analysis_timeout_seconds` to `coro`, translating a timeout into the
-        same clear `ValueError` shape every other service failure uses. Mirrors
-        `TechnicalService._run` exactly."""
+        same clear `ValueError` shape every other service failure uses. The limit ends the wait,
+        not a computation already running in a thread (see `in_worker_thread`)."""
         try:
             return await asyncio.wait_for(
                 coro, timeout=self._settings.analysis_timeout_seconds
@@ -133,13 +137,16 @@ class BacktestingService(_ExtendedBacktestingMixin):
         params = (
             parameters if parameters is not None else merge_parameters(strategy, {})
         )
-        entries, exits = signal_dispatch.generate_signals(frame, strategy, params)
+        entries, exits = await in_worker_thread(
+            signal_dispatch.generate_signals, frame, strategy, params
+        )
         settings = (
             self._settings
             if initial_capital == self._settings.initial_capital
             else self._settings.model_copy(update={"initial_capital": initial_capital})
         )
-        return engine.run_backtest(
+        return await in_worker_thread(
+            engine.run_backtest,
             frame,
             entries,
             exits,
@@ -216,7 +223,8 @@ class BacktestingService(_ExtendedBacktestingMixin):
             start, end = resolve_dates(start_date, end_date, default_days=730)
             frame = await self._fetch_frame(symbol, start, end)
             grid = optimization.generate_param_grid(strategy, optimization_level)
-            return engine.optimize_parameters(
+            return await in_worker_thread(
+                engine.optimize_parameters,
                 frame,
                 signal_fn_for(strategy),
                 grid,
@@ -258,8 +266,10 @@ class BacktestingService(_ExtendedBacktestingMixin):
                 initial_capital=self._settings.initial_capital,
                 parameters=parameters,
             )
-            return analysis.monte_carlo_simulation(
-                result.trades, num_simulations=num_simulations
+            return await in_worker_thread(
+                analysis.monte_carlo_simulation,
+                result.trades,
+                num_simulations=num_simulations,
             )
 
         return await self._run(_impl())

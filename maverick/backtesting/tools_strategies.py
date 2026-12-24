@@ -57,6 +57,8 @@ async def backtesting_parse_strategy(description: str) -> dict[str, Any]:
     "simple_degraded". Keyword matching is rough. It can miss numbers, and for text
     it does not recognize it returns momentum with default parameters and still says
     `success` true, so compare the result with the text before you use it.
+    `success` is false when the model's answer names an unknown strategy or leaves
+    out a parameter; `message` then says which, and nothing is filled in.
 
     Args:
         description: The idea, with the indicator and its numbers, for example "Buy
@@ -77,7 +79,10 @@ async def backtesting_parse_strategy(description: str) -> dict[str, Any]:
             "success": False,
             "strategy": config,
             "method": method,
-            "message": "Could not fully parse strategy, using defaults",
+            "message": (
+                "Could not fully parse the strategy: "
+                f"{parser.explain_invalid(config)}. No defaults were filled in."
+            ),
         }
     except Exception as exc:
         return {"status": "error", "error": str(exc)}

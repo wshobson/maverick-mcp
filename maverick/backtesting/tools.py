@@ -52,6 +52,10 @@ from maverick.backtesting.tools_strategies import (
 from maverick.backtesting.tools_support import (
     LOCAL_READ_ONLY_ANNOTATIONS,
     READ_ONLY_ANNOTATIONS,
+    OptimizationLevel,
+    OptimizationMetric,
+    StrategyName,
+    TunableStrategyName,
     configure,
     success_payload,
 )
@@ -72,7 +76,7 @@ logger = logging.getLogger(__name__)
 
 async def backtesting_run_backtest(
     symbol: str,
-    strategy: str = "sma_cross",
+    strategy: StrategyName = "sma_cross",
     start_date: str | None = None,
     end_date: str | None = None,
     initial_capital: float = 10000.0,
@@ -160,11 +164,11 @@ async def backtesting_run_backtest(
 
 async def backtesting_optimize_strategy(
     symbol: str,
-    strategy: str = "sma_cross",
+    strategy: TunableStrategyName = "sma_cross",
     start_date: str | None = None,
     end_date: str | None = None,
-    optimization_metric: str = "sharpe_ratio",
-    optimization_level: str = "medium",
+    optimization_metric: OptimizationMetric = "sharpe_ratio",
+    optimization_level: OptimizationLevel = "medium",
     top_n: int = 10,
 ) -> dict[str, Any]:
     """Find the parameter values that gave one strategy its best past result.
@@ -173,12 +177,19 @@ async def backtesting_optimize_strategy(
     `best_metric_value`, and `top_results`, where each row has the parameters, the
     chosen metric, total return, max drawdown, and number of trades. Returns and
     drawdowns are fractions, and drawdowns are zero or negative. Combinations that
-    never trade score 0 and can rank high, so check `total_trades`.
+    never traded rank last, so a best row with `total_trades` 0 means that nothing
+    traded.
+
+    "profit_factor" is gains divided by losses, so it can be null. Each row then has
+    a `profit_factor_status`, and `best_metric_status` repeats that of the best row:
+    "no_losses" (gains only, ranked first, ties not sorted), "finite" (a normal
+    number), "no_realized_pnl" (all trades broke even), or "no_trades". For other
+    metrics `best_metric_status` is null.
 
     The best values fit the period tested and may fail on other dates. Check them
     with backtesting_walk_forward_analysis, and get the trades and equity curve
-    from backtesting_run_backtest. That tool usually gives a lower return for the
-    same values, because this one charges the 0.1 percent fee but no slippage.
+    from backtesting_run_backtest. Both tools charge the same costs, by default a
+    0.1 percent fee and 0.1 percent slippage on each buy and sell.
 
     You cannot supply your own grid. Finer grids and longer date ranges take longer.
     Prices come from Yahoo Finance and are saved in the local price cache.
@@ -196,8 +207,8 @@ async def backtesting_optimize_strategy(
             "win_rate", or "profit_factor". Any other name is an error. Default
             "sharpe_ratio".
         optimization_level: Grid size: "coarse" (4 to 12 combinations), "medium"
-            (16 to 48), or "fine" (99 to 385). Default "medium", which is also used
-            for any other value.
+            (15 to 48), or "fine" (99 to 385). Any other name is an error. Default
+            "medium".
         top_n: Most rows to return in `top_results`. Default 10.
     """
     try:
@@ -218,7 +229,7 @@ async def backtesting_optimize_strategy(
 
 async def backtesting_walk_forward_analysis(
     symbol: str,
-    strategy: str = "sma_cross",
+    strategy: TunableStrategyName = "sma_cross",
     start_date: str | None = None,
     end_date: str | None = None,
     window_size: int = 252,
@@ -272,7 +283,7 @@ async def backtesting_walk_forward_analysis(
 
 async def backtesting_monte_carlo_simulation(
     symbol: str,
-    strategy: str = "sma_cross",
+    strategy: StrategyName = "sma_cross",
     start_date: str | None = None,
     end_date: str | None = None,
     num_simulations: int = 1000,
@@ -332,7 +343,7 @@ async def backtesting_monte_carlo_simulation(
 
 async def backtesting_compare_strategies(
     symbol: str,
-    strategies: list[str] | None = None,
+    strategies: list[StrategyName] | None = None,
     start_date: str | None = None,
     end_date: str | None = None,
 ) -> dict[str, Any]:
@@ -373,7 +384,7 @@ async def backtesting_compare_strategies(
 
 async def backtesting_backtest_portfolio(
     symbols: list[str],
-    strategy: str = "sma_cross",
+    strategy: StrategyName = "sma_cross",
     start_date: str | None = None,
     end_date: str | None = None,
     initial_capital: float = 10000.0,

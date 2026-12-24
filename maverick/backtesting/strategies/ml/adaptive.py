@@ -8,6 +8,14 @@ code identified in any of the three: all three classes are exercised by
 legacy `tests/test_ml_strategies.py` and re-exported from the package's
 public `__all__`.
 
+How it adapts: `generate_signals` walks through the bars in blocks of
+`adaptation_frequency`. Before each block it scores the base strategy on the
+last `lookback_period` bars before the block and moves the parameters, by a
+finite-difference gradient step or by a random trial that is kept only when it
+scores better. The block's signals then come from those parameters, so no bar
+uses a later price. (The legacy version rebuilt every signal, past ones
+included, from the last parameters, and never moved the SMA periods.)
+
 One new seam, disclosed per the Task 6 determinism rule: `AdaptiveStrategy`
 gained a trailing `random_state: int | None = None` constructor parameter.
 Legacy `adapt_parameters_random_search` calls the *global* `np.random.normal`
@@ -32,6 +40,8 @@ from pandas import DataFrame, Series
 from maverick.backtesting.strategies.base import Strategy
 
 logger = logging.getLogger(__name__)
+
+ADAPTATION_METHODS = ("gradient", "random_search")
 
 
 class AdaptiveStrategy(Strategy):
@@ -61,6 +71,11 @@ class AdaptiveStrategy(Strategy):
                 draws from the global `np.random` state.
         """
         super().__init__(parameters)
+        if adaptation_method not in ADAPTATION_METHODS:
+            raise ValueError(
+                f"Unknown adaptation_method {adaptation_method!r}. "
+                f"Use one of: {', '.join(ADAPTATION_METHODS)}"
+            )
         self.base_strategy = base_strategy
         self.adaptation_method = adaptation_method
         self.learning_rate = learning_rate
@@ -74,7 +89,6 @@ class AdaptiveStrategy(Strategy):
         # Performance tracking
         self.performance_history = []
         self.parameter_history = []
-        self.last_adaptation = 0
 
         # Store original parameters for reference
         self.original_parameters = base_strategy.parameters.copy()
@@ -108,11 +122,11 @@ class AdaptiveStrategy(Strategy):
         sharpe = returns.mean() / returns.std() * np.sqrt(252)
         return sharpe
 
-    def adapt_parameters_gradient(self, performance_gradient: float) -> None:
+    def adapt_parameters_gradient(self, gradients: dict[str, float]) -> None:
         """Adapt parameters using gradient-based method.
 
         Args:
-            performance_gradient: Gradient of performance with respect to parameters
+            gradients: Gradient of performance with respect to each parameter
         """
         adaptable_params = self.get_adaptable_parameters()
 
@@ -121,7 +135,7 @@ class AdaptiveStrategy(Strategy):
                 current_value = self.base_strategy.parameters[param_name]
 
                 # Calculate parameter update
-                param_gradient = performance_gradient * self.learning_rate
+                param_gradient = gradients[param_name] * self.learning_rate
 
                 # Apply bounds and constraints
                 min_val = param_info.get("min", current_value * 0.5)
@@ -139,7 +153,7 @@ class AdaptiveStrategy(Strategy):
                 )
 
     def adapt_parameters_random_search(self) -> None:
-        """Adapt parameters using random search with performance feedback."""
+        """Move every adaptable parameter by a small random amount."""
         adaptable_params = self.get_adaptable_parameters()
         normal = self._rng.normal if self._rng is not None else np.random.normal
 
@@ -157,17 +171,15 @@ class AdaptiveStrategy(Strategy):
                 new_value = current_value + perturbation
                 new_value = max(min_val, min(max_val, new_value))
 
-                # Store new value for trial
+                # Store new value for trial; `adapt_parameters` judges it
                 self.base_strategy.parameters[param_name] = new_value
-
-                # Note: Performance evaluation would happen in next cycle
-                # For now, keep the change and let performance tracking decide
 
     def get_adaptable_parameters(self) -> dict[str, dict]:
         """Get parameters that can be adapted.
 
         Returns:
-            Dictionary of adaptable parameters with their constraints
+            Dictionary of adaptable parameters with their constraints. `step` is
+            how far a gradient of 1 moves the parameter at a learning rate of 1.
         """
         # Default adaptable parameters - can be overridden by subclasses
         return {
@@ -175,38 +187,81 @@ class AdaptiveStrategy(Strategy):
             "threshold": {"min": 0.001, "max": 0.1, "step": 0.001},
             "window": {"min": 5, "max": 100, "step": 1},
             "period": {"min": 5, "max": 200, "step": 1},
+            "fast_period": {"min": 2, "max": 50, "step": 10},
+            "slow_period": {"min": 5, "max": 200, "step": 20},
         }
 
-    def adapt_parameters(self, recent_performance: float) -> None:
-        """Adapt strategy parameters based on recent performance.
+    def usable_parameters(self, parameters: dict[str, Any]) -> dict[str, Any]:
+        """`parameters` as the base strategy gets them: whole-number periods, the
+        fast one below the slow one. The adapted values themselves stay
+        fractional, so that small steps add up."""
+        usable = {
+            name: round(value)
+            if isinstance(self.original_parameters.get(name), int)
+            else value
+            for name, value in parameters.items()
+        }
+        if "fast_period" in usable and "slow_period" in usable:
+            usable["slow_period"] = max(
+                usable["slow_period"], usable["fast_period"] + 1
+            )
+        return usable
 
-        Args:
-            recent_performance: Recent performance metric
-        """
+    def _base_signals(
+        self, data: DataFrame, parameters: dict[str, Any]
+    ) -> tuple[Series, Series]:
+        adapted = self.base_strategy.parameters
+        self.base_strategy.parameters = self.usable_parameters(parameters)
         try:
-            if self.adaptation_method == "gradient":
-                # Approximate gradient based on performance change
-                if len(self.performance_history) > 1:
-                    performance_gradient = (
-                        recent_performance - self.performance_history[-2]
+            return self.base_strategy.generate_signals(data)
+        finally:
+            self.base_strategy.parameters = adapted
+
+    def trailing_performance(
+        self, history: DataFrame, parameters: dict[str, Any] | None = None
+    ) -> float:
+        """Score `parameters` (default: the current ones) on the last bars of
+        `history`, holding from each entry signal to the next exit signal."""
+        entries, exits = self._base_signals(
+            history, parameters or self.base_strategy.parameters
+        )
+        held = pd.Series(np.nan, index=history.index)
+        held[exits] = 0.0
+        held[entries] = 1.0
+        returns = held.ffill().fillna(0.0).shift(1) * history["close"].pct_change()
+        return self.calculate_performance_metric(
+            returns.dropna().iloc[-self.lookback_period :]
+        )
+
+    def adapt_parameters(self, history: DataFrame) -> None:
+        """Adapt the parameters to `history`, the prices known so far."""
+        before = self.base_strategy.parameters.copy()
+        performance = self.trailing_performance(history)
+
+        if self.adaptation_method == "gradient":
+            gradients = {}
+            for name, info in self.get_adaptable_parameters().items():
+                if name in before:
+                    whole = isinstance(self.original_parameters[name], int)
+                    probe = 1 if whole else info["step"]
+                    higher, lower = (
+                        self.trailing_performance(
+                            history, {**before, name: before[name] + change}
+                        )
+                        for change in (probe, -probe)
                     )
-                    self.adapt_parameters_gradient(performance_gradient)
+                    gradients[name] = (higher - lower) / 2
+            self.adapt_parameters_gradient(gradients)
+        else:
+            self.adapt_parameters_random_search()
+            if self.trailing_performance(history) <= performance:
+                self.base_strategy.parameters = before
 
-            elif self.adaptation_method == "random_search":
-                # Use random search with performance feedback
-                self.adapt_parameters_random_search()
-
-            else:
-                logger.warning(f"Unknown adaptation method: {self.adaptation_method}")
-
-            # Store adapted parameters
-            self.parameter_history.append(self.base_strategy.parameters.copy())
-
-        except Exception as e:
-            logger.error(f"Error adapting parameters: {e}")
+        self.performance_history.append(performance)
+        self.parameter_history.append(self.base_strategy.parameters.copy())
 
     def generate_signals(self, data: DataFrame) -> tuple[Series, Series]:
-        """Generate adaptive trading signals.
+        """Generate adaptive trading signals (see the module docstring).
 
         Args:
             data: Price data with OHLCV columns
@@ -214,46 +269,22 @@ class AdaptiveStrategy(Strategy):
         Returns:
             Tuple of (entry_signals, exit_signals) as boolean Series
         """
-        try:
-            # Generate signals from base strategy
-            entry_signals, exit_signals = self.base_strategy.generate_signals(data)
+        # Parameters left from an earlier run may know later prices than `data`.
+        self.reset_to_original()
+        entry_signals = pd.Series(False, index=data.index)
+        exit_signals = pd.Series(False, index=data.index)
 
-            # Calculate strategy performance for adaptation
-            positions = entry_signals.astype(int) - exit_signals.astype(int)
-            returns = positions.shift(1) * data["close"].pct_change()
-
-            # Track performance over time for adaptation
-            for idx in range(
-                self.adaptation_frequency, len(data), self.adaptation_frequency
-            ):
-                if idx > self.last_adaptation + self.adaptation_frequency:
-                    # Calculate recent performance
-                    recent_returns = returns.iloc[
-                        max(0, idx - self.lookback_period) : idx
-                    ]
-                    if len(recent_returns) > 0:
-                        recent_performance = self.calculate_performance_metric(
-                            recent_returns
-                        )
-                        self.performance_history.append(recent_performance)
-
-                        # Adapt parameters based on performance
-                        self.adapt_parameters(recent_performance)
-
-                        # Re-generate signals with adapted parameters
-                        entry_signals, exit_signals = (
-                            self.base_strategy.generate_signals(data)
-                        )
-
-                    self.last_adaptation = idx
-
-            return entry_signals, exit_signals
-
-        except Exception as e:
-            logger.error(f"Error generating adaptive signals: {e}")
-            return pd.Series(False, index=data.index), pd.Series(
-                False, index=data.index
+        for start in range(0, len(data), self.adaptation_frequency):
+            if start >= self.lookback_period:
+                self.adapt_parameters(data.iloc[:start])
+            block = slice(start, start + self.adaptation_frequency)
+            entries, exits = self._base_signals(
+                data.iloc[: block.stop], self.base_strategy.parameters
             )
+            entry_signals.iloc[block] = entries.iloc[block]
+            exit_signals.iloc[block] = exits.iloc[block]
+
+        return entry_signals, exit_signals
 
     def get_adaptation_history(self) -> dict[str, Any]:
         """Get history of parameter adaptations.
@@ -273,4 +304,3 @@ class AdaptiveStrategy(Strategy):
         self.base_strategy.parameters = self.original_parameters.copy()
         self.performance_history = []
         self.parameter_history = []
-        self.last_adaptation = 0
