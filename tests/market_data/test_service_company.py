@@ -302,14 +302,36 @@ async def test_options_outside_market_hours_say_so(make):
     assert any("not open" in note for note in chain.notes)
 
 
-async def test_options_without_a_treasury_rate_use_the_stated_fallback(make):
-    service, _ = make(info={**INFO, "^IRX": RuntimeError("no rate")}, options=_chain())
+@pytest.mark.parametrize(
+    ("is_down", "reason"), [(True, "read failed"), (False, "had no rate")]
+)
+async def test_options_without_a_treasury_rate_use_the_stated_fallback(
+    make, is_down, reason
+):
+    # Built here: a parametrized exception would keep its traceback, and with it
+    # the service and its engine, alive for the whole run.
+    reply = RuntimeError("Yahoo is down") if is_down else {}
+    service, _ = make(info={**INFO, "^IRX": reply}, options=_chain())
 
     chain = await service.get_options_chain("AAPL")
 
     assert chain.greeks_inputs.risk_free_rate_percent == 4.0
-    assert "fallback" in chain.greeks_inputs.risk_free_rate_source
+    source = chain.greeks_inputs.risk_free_rate_source
+    assert "fallback" in source
+    assert reason in source
     assert chain.calls[0].delta is not None
+
+
+async def test_options_without_a_price_show_the_middle_strikes_and_say_so(make):
+    raw = _chain()
+    raw["underlying"]["price"] = None
+    service, _ = make(options=raw)
+
+    chain = await service.get_options_chain("AAPL", max_strikes=3)
+
+    assert [c.strike for c in chain.calls] == [345.0, 350.0, 355.0]
+    assert chain.calls[0].delta is None
+    assert any("no price" in note for note in chain.notes)
 
 
 async def test_options_for_an_unlisted_expiration_name_the_listed_ones(make):

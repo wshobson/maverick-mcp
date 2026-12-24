@@ -74,7 +74,10 @@ def _option_contract(
 
 
 def _notes(
-    contracts: list[OptionContract], market_state: str | None, expired: bool
+    contracts: list[OptionContract],
+    inputs: GreeksInputs,
+    market_state: str | None,
+    expired: bool,
 ) -> list[str]:
     """What the caller needs to know about null Greeks and old quotes."""
     notes = []
@@ -83,6 +86,12 @@ def _notes(
         notes.append(
             "This expiration expires today or has passed, so its Greeks are null. "
             "Pass a later one from expirations to get them."
+        )
+    elif inputs.underlying_price is None:
+        notes.append(
+            "Yahoo sent no price for the underlying, so the Greeks are null and "
+            "the strikes shown are the middle of the listed range, not the ones "
+            "nearest the price."
         )
     elif unusable:
         notes.append(
@@ -105,12 +114,12 @@ class OptionsMixin(CompanyDataMixin):
         key = generate_cache_key("md_risk_free_rate")
         rate = await self._cache.get(key)
         if rate is None:
+            fallback = self._settings.risk_free_rate_fallback_percent
             try:
                 rate = info_price(await self._yf.info(_TREASURY_BILL))
             except Exception:
-                rate = None
+                return fallback, f"fixed fallback; Yahoo's {_TREASURY_BILL} read failed"
             if rate is None:
-                fallback = self._settings.risk_free_rate_fallback_percent
                 return fallback, f"fixed fallback; Yahoo's {_TREASURY_BILL} had no rate"
             await self._cache.set(key, rate, ttl=self._settings.company_ttl_seconds)
         return rate, f"13-week US Treasury bill (Yahoo {_TREASURY_BILL})"
@@ -167,7 +176,10 @@ class OptionsMixin(CompanyDataMixin):
         calls = raw["calls"] if side != "puts" else []
         puts = raw["puts"] if side != "calls" else []
         strikes = sorted({contract["strike"] for contract in calls + puts})
-        nearest = sorted(strikes, key=lambda strike: abs(strike - (price or 0)))
+        center = price
+        if center is None and strikes:
+            center = strikes[len(strikes) // 2]
+        nearest = sorted(strikes, key=lambda strike: abs(strike - center))
         shown = set(nearest[: clamp(max_strikes, MAX_STRIKES)])
         shown_calls, shown_puts = (
             [
@@ -189,6 +201,8 @@ class OptionsMixin(CompanyDataMixin):
             puts=shown_puts,
             greeks_note=_GREEKS_NOTE,
             greeks_inputs=inputs,
-            notes=_notes(shown_calls + shown_puts, underlying["market_state"], expired),
+            notes=_notes(
+                shown_calls + shown_puts, inputs, underlying["market_state"], expired
+            ),
             fetched_at=record["fetched_at"],
         )
