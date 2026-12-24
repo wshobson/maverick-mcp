@@ -74,6 +74,14 @@ def _last_date(df: pd.DataFrame) -> str:
     return naive.date().isoformat()
 
 
+def _momentum_score(close: float, sma200: float) -> float:
+    """How far the close is above SMA200: 5 points per percent, from 0 to 100.
+
+    A bullish row can qualify with its close below SMA200, and then scores 0.
+    """
+    return float(min(100.0, max(0.0, (close / sma200 - 1) * 100 * 5)))
+
+
 def score_bullish(
     symbol: str, df: pd.DataFrame, settings: ScreeningSettings
 ) -> ScreeningResult | None:
@@ -83,7 +91,8 @@ def score_bullish(
     alignment (SMA50 > SMA150 > SMA200), +10 for volume above
     ``settings.volume_surge_multiplier`` x its 30-day average, +10 for
     RSI(14) below ``settings.rsi_overbought``. Qualifies at
-    ``combined_score >= settings.bullish_min_score``.
+    ``combined_score >= settings.bullish_min_score``. ``momentum_score`` is
+    separate from that total; see `_momentum_score`.
 
     The legacy screen also awarded a separate "+15 Uptrend pattern" point
     from a pattern-detection heuristic; that heuristic isn't ported here,
@@ -139,7 +148,7 @@ def score_bullish(
         date_analyzed=_last_date(df),
         close=close,
         combined_score=combined_score,
-        momentum_score=None,
+        momentum_score=_momentum_score(close, sma200),
         indicators=indicators,
         flags=flags,
         reason=_build_reason("bullish", flags),
@@ -247,9 +256,7 @@ def score_supply_demand(
     within 25% of the highest high over the trailing 252 bars (or all
     available history when shorter) -- so a qualifying row scores 50-100.
 
-    ``momentum_score`` is a simple, documented proxy: the percent distance
-    of close above SMA200, scaled by 5 and clipped to [0, 100]:
-    ``min(100, max(0, (close / sma200 - 1) * 100 * 5))``.
+    ``momentum_score`` is a simple proxy; see `_momentum_score`.
     """
     if len(df) < max(settings.min_history_days, _MIN_ROWS_SUPPLY_DEMAND):
         return None
@@ -286,7 +293,6 @@ def score_supply_demand(
     flags["near_52w_high"] = near_52w_high
 
     breakout_strength = 50 + 25 * volume_surge + 25 * near_52w_high
-    momentum_score = min(100.0, max(0.0, (close / sma200 - 1) * 100 * 5))
 
     indicators: dict[str, int | float | None] = {
         "close": close,
@@ -304,7 +310,7 @@ def score_supply_demand(
         date_analyzed=_last_date(df),
         close=close,
         combined_score=breakout_strength,
-        momentum_score=momentum_score,
+        momentum_score=_momentum_score(close, sma200),
         indicators=indicators,
         flags=flags,
         reason=_build_reason("supply_demand", flags),

@@ -469,6 +469,18 @@ async def test_get_by_criteria_filters_bullish_snapshot(tmp_path):
     assert empty == []
 
 
+async def test_get_by_criteria_filters_by_the_momentum_a_run_stored(tmp_path):
+    service = _service(tmp_path)
+    await service.run_screen("bullish")
+
+    matching = await service.get_by_criteria(ScreeningCriteria(min_momentum_score=100))
+    assert [(r.symbol, r.momentum_score) for r in matching] == [("BULL", 100.0)]
+
+    assert (
+        await service.get_by_criteria(ScreeningCriteria(min_momentum_score=101)) == []
+    )
+
+
 async def test_get_by_criteria_limit_is_clamped_to_settings_max_limit(tmp_path):
     service = _seeded_service(
         tmp_path, n_bullish_rows=5, settings=ScreeningSettings(max_limit=2)

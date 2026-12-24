@@ -95,10 +95,11 @@ async def screening_get_bullish(
     qualify.
 
     Each result has the symbol, close, score, `indicators` (the values used),
-    `flags` (which rules passed), and `reason` in words. `momentum_score` is
-    always null here.
+    `flags` (which rules passed), and `reason` in words. `momentum_score` (0 to
+    100) is 5 points for each percent the close is above its 200-day average. It
+    is null in results that an older version of this server saved.
 
-    To filter these same results by price or volume use
+    To filter these same results by price, volume, or momentum use
     screening_get_by_criteria. For a stricter uptrend test use
     screening_get_supply_demand, and for weak stocks screening_get_bearish.
 
@@ -232,7 +233,7 @@ async def screening_get_by_criteria(
     min_combined_score: int | None = None,
     limit: int = 20,
 ) -> dict[str, Any]:
-    """Filter the saved bullish screen results by price, volume, or score.
+    """Filter the saved bullish screen results by price, volume, score, or momentum.
 
     Searches only the stocks that passed the bullish screen, not the whole
     market and not the other two screens. A stock must meet every filter you
@@ -249,9 +250,9 @@ async def screening_get_by_criteria(
     nothing is stored, and one without it means no stock met your filters.
 
     Args:
-        min_momentum_score: Leave this out. Bullish results have no momentum
-            score, so any value returns an empty list. To filter by momentum use
-            screening_get_supply_demand. Default: no filter.
+        min_momentum_score: Lowest `momentum_score` to include, 0 to 100. For
+            example, 50 means at least 10% above the 200-day average. Results
+            with a null score never match. Default: no filter.
         min_volume: Fewest shares traded on the last day of data, for example
             1000000. Default: no filter.
         max_price: Highest closing price to include, in the stock's own

@@ -9,6 +9,7 @@ randomness.
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from maverick.screening.config import ScreeningSettings
 from maverick.screening.screens import score_bearish, score_bullish, score_supply_demand
@@ -84,7 +85,8 @@ class TestScoreBullish:
         assert result.screen == "bullish"
         assert result.combined_score == 120
         assert result.close == closes[-1]
-        assert result.momentum_score is None
+        # (216.0 / 172.05 - 1) * 100 * 5 = 127.7, clipped to 100.
+        assert result.momentum_score == 100.0
         assert result.flags == {
             "close_above_sma50": True,
             "close_above_sma150": True,
@@ -95,6 +97,32 @@ class TestScoreBullish:
         }
         assert result.indicators["close"] == closes[-1]
         assert "SMA50" in result.reason or "close above SMA50" in result.reason
+
+    def test_momentum_score_is_five_points_per_percent_above_sma200(self):
+        """260 rows rising 0.05 a day from 100: the last close is 112.95 and
+        SMA200 is 112.95 - 0.05 * 99.5 = 107.975, so the close is 4.6% above."""
+        closes = [100.0 + 0.05 * i for i in range(260)]
+        frame = _build_frame(closes, [1_000_000.0] * 260)
+
+        bullish = score_bullish("TEST", frame, SETTINGS)
+        supply_demand = score_supply_demand("TEST", frame, SETTINGS)
+
+        assert bullish is not None and supply_demand is not None
+        assert bullish.momentum_score == pytest.approx((112.95 / 107.975 - 1) * 100 * 5)
+        assert bullish.momentum_score == supply_demand.momentum_score
+
+    def test_momentum_score_is_zero_below_sma200(self):
+        """A bullish row can sit below SMA200: 90 rows at 200, then 100, then a
+        last close of 101 above SMA50 and SMA150 while SMA200 is still 115."""
+        closes = [200.0] * 90 + [100.0] * 169 + [101.0]
+
+        result = score_bullish(
+            "TEST", _build_frame(closes, [1_000_000.0] * 260), SETTINGS
+        )
+
+        assert result is not None
+        assert result.flags["close_above_sma200"] is False
+        assert result.momentum_score == 0.0
 
     def test_one_criterion_short_of_threshold_returns_none(self):
         """A 260-row frame engineered so only 3 of 6 criteria fire, landing
