@@ -47,6 +47,13 @@ class InsufficientEvidenceError(Exception):
     """Research found no sources that passed content and credibility validation."""
 
 
+class SearchLimitError(Exception):
+    """A search provider's usage limit is reached. The message is shown to the user,
+    so it names the limit and the ways round it and never quotes the query. Lives
+    here because `providers` raises it and `agents` reads it, and neither may import
+    the other."""
+
+
 # -- Internal research vocabulary (agents/deep_research.py) -----------------
 
 

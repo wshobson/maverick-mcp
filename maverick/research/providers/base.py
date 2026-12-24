@@ -177,7 +177,7 @@ class WebSearchProvider:
                     provider_results.extend(query_results or [])
                 except Exception as e:
                     self.logger.warning(
-                        f"Search failed for provider {provider_name}, query '{query}': {e}"
+                        f"Search failed for provider {provider_name}: {e}"
                     )
                     continue
 

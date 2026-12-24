@@ -28,6 +28,7 @@ from maverick.research.agents.graph import (  # noqa: E402
 from maverick.research.types import (  # noqa: E402
     InsufficientEvidenceError,
     ResearchReport,
+    SearchLimitError,
 )
 
 from ._fakes import FakeChatModel, FakeSearchClient, make_source  # noqa: E402
@@ -176,7 +177,50 @@ class TestErrorPropagation:
             asyncio.run(agent.research_comprehensive(topic="AAPL", session_id="s-8"))
         assert not llm.captured_prompts
 
-    def test_llm_failure_during_synthesis_raises_research_agent_error(self) -> None:
+    def test_search_limit_reaches_the_caller_when_nothing_was_found(self) -> None:
+        """A provider's limit message says what to do next, so it replaces the
+        generic "no usable sources" text."""
+
+        class LimitedClient(FakeSearchClient):
+            async def search(self, query, num_results=10, timeout_budget=None):
+                raise SearchLimitError("free limit reached, set A_KEY")
+
+        llm = FakeChatModel(responder=_dispatching_responder)
+        agent = DeepResearchAgent(llm=llm, search_clients=[LimitedClient()])
+
+        with pytest.raises(InsufficientEvidenceError, match="set A_KEY"):
+            asyncio.run(agent.research_comprehensive(topic="AAPL", session_id="s-8"))
+        assert not llm.captured_prompts
+
+    def test_search_limit_does_not_discard_results_already_found(self) -> None:
+        class LimitedClient(FakeSearchClient):
+            async def search(self, query, num_results=10, timeout_budget=None):
+                raise SearchLimitError("free limit reached, set A_KEY")
+
+        agent = DeepResearchAgent(
+            llm=FakeChatModel(responder=_dispatching_responder),
+            search_clients=[LimitedClient(), _fixture_search_client()],
+        )
+        report = asyncio.run(
+            agent.research_comprehensive(topic="AAPL", session_id="s-8")
+        )
+        assert report.status == "success"
+
+    def test_failed_searches_are_logged_without_the_query(self, caplog) -> None:
+        agent = DeepResearchAgent(
+            llm=FakeChatModel(responder=_dispatching_responder),
+            search_clients=[FakeSearchClient(fail=True)],
+        )
+        with pytest.raises(InsufficientEvidenceError):
+            asyncio.run(
+                agent.research_comprehensive(topic="private topic", session_id="s-8")
+            )
+        assert "simulated provider failure" in caplog.text
+        assert "private topic" not in caplog.text
+
+    def test_llm_failure_during_synthesis_raises_research_agent_error(
+        self, caplog
+    ) -> None:
         def failing_synth_responder(messages: list) -> str:
             system = next(
                 (m.content for m in messages if isinstance(m, SystemMessage)), ""
@@ -190,7 +234,11 @@ class TestErrorPropagation:
         agent = DeepResearchAgent(llm=llm, search_clients=[client])
 
         with pytest.raises(ResearchAgentError):
-            asyncio.run(agent.research_comprehensive(topic="AAPL", session_id="s-9"))
+            asyncio.run(
+                agent.research_comprehensive(topic="private topic", session_id="s-9")
+            )
+        assert "simulated LLM outage" in caplog.text
+        assert "private topic" not in caplog.text
 
 
 class TestDefaultLlmSeam:

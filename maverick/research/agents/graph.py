@@ -106,6 +106,7 @@ from maverick.research.types import (
     ResearchDepth,
     ResearchFindings,
     ResearchReport,
+    SearchLimitError,
     SourceCitation,
 )
 
@@ -242,7 +243,7 @@ class DeepResearchAgent:
         except InsufficientEvidenceError:
             raise
         except Exception as e:
-            logger.error(f"Deep research failed for topic '{topic[:60]}': {e}")
+            logger.error(f"Deep research failed: {e}")
             raise ResearchAgentError(f"Deep research failed: {e}") from e
 
         execution_time_ms = (datetime.now(UTC) - start).total_seconds() * 1000
@@ -328,10 +329,10 @@ class DeepResearchAgent:
     ) -> list[dict[str, Any]]:
         try:
             return await client.search(query, num_results=5)
+        except SearchLimitError:
+            raise  # `merge_search_results` reports it if nothing was found
         except Exception as e:
-            logger.warning(
-                f"Search failed for '{query}' with {type(client).__name__}: {e}"
-            )
+            logger.warning(f"Search failed with {type(client).__name__}: {e}")
             return []
 
     async def _execute_searches(self, state: DeepResearchState) -> Command:
@@ -344,14 +345,8 @@ class DeepResearchAgent:
             for client in self.search_clients
         ]
 
-        all_results: list[dict[str, Any]] = []
-        if tasks:
-            gathered = await asyncio.gather(*tasks, return_exceptions=True)
-            for outcome in gathered:
-                if isinstance(outcome, BaseException):
-                    logger.warning(f"Search task failed: {outcome}")
-                elif outcome:
-                    all_results.extend(outcome)
+        gathered = await asyncio.gather(*tasks, return_exceptions=True)
+        all_results = synthesis.merge_search_results(gathered)
 
         max_sources = depth_config["max_sources"]
         seen_urls: set[str] = set()
