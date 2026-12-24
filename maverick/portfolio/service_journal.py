@@ -274,10 +274,12 @@ class JournalService:
         strategy_tag: str | None = None,
         limit: int | None = None,
     ) -> list[JournalEntryPayload]:
-        await self._ensure_schema()
         resolved_limit = (
             limit if limit is not None else self._settings.journal_list_default_limit
         )
+        if resolved_limit < 1:
+            raise ValueError(f"limit must be 1 or more, got {resolved_limit}")
+        await self._ensure_schema()
 
         def _read() -> list[JournalEntryPayload]:
             with read_only_session_scope(self._session_factory) as session:

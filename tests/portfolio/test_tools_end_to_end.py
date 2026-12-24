@@ -197,3 +197,34 @@ async def test_regime_sizing_reports_an_unknown_regime(call, market_data):
             "SPY prices could not be fetched (history fetch failed for SPY)"
         ),
     }
+
+
+# -- counts that must be 1 or more ----------------------------------------
+
+
+@pytest.mark.parametrize("value", [0, -5])
+@pytest.mark.parametrize("tool", ["compare_tickers", "correlation_analysis"])
+async def test_days_below_one_are_rejected_before_any_price_is_fetched(
+    call, market_data, tool, value
+):
+    market_data._frames = {
+        "AAPL": _ohlcv_frame([100.0 + i % 7 for i in range(60)]),
+        "MSFT": _ohlcv_frame([100.0 + i % 5 for i in range(60)]),
+    }
+    result = await call(tool, tickers=["AAPL", "MSFT"], days=value)
+    assert result == {
+        "status": "error",
+        "error": f"days must be 1 or more, got {value}",
+    }
+    assert market_data.history_calls == []
+
+
+@pytest.mark.parametrize("value", [0, -1])
+async def test_journal_limit_below_one_is_rejected(call, value):
+    await _closed_trade(call, "a", 110)
+    result = await call("journal_list_trades", limit=value)
+    assert result == {
+        "status": "error",
+        "error": f"limit must be 1 or more, got {value}",
+    }
+    assert (await call("journal_list_trades", limit=1))["count"] == 1

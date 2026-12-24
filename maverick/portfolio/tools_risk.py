@@ -97,8 +97,9 @@ async def portfolio_compare_tickers(
         tickers: Two or more symbols, for example ["AAPL", "MSFT"]. Symbols with an
             exchange suffix, such as VOD.L, are rejected. Default: every ticker in the
             saved portfolio, which must hold at least two.
-        days: Number of most recent trading days to compare. Default 90. Use 22 or
-            more: with fewer the volume change is 0, and under 14 the RSI is null.
+        days: Number of most recent trading days to compare, 1 or more. Default 90.
+            Use 22 or more: with fewer the volume change is 0, and under 14 the RSI is
+            null.
         user_id: Label for the owner of the portfolio, matched exactly. Default
             "default". It is not a login.
         portfolio_name: Portfolio name, matched exactly, including upper and lower

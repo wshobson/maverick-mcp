@@ -87,6 +87,13 @@ def _classify_trend(close: pd.Series) -> tuple[int, str]:
     return score, description
 
 
+def _resolve_days(days: int | None, default: int) -> int:
+    resolved = default if days is None else days
+    if resolved < 1:
+        raise ValueError(f"days must be 1 or more, got {resolved}")
+    return resolved
+
+
 async def _fetch_frames(
     market_data: MarketDataService, tickers: list[str], days: int, pad_days: int
 ) -> dict[str, pd.DataFrame]:
@@ -126,7 +133,7 @@ async def correlation_analysis(
     """Correlation matrix, high-correlation/hedge pairs, and a
     diversification score for `tickers` (already normalized, len >= 2).
     `portfolio_context` is always `None` here -- the caller stamps it on."""
-    resolved_days = days if days is not None else settings.correlation_default_days
+    resolved_days = _resolve_days(days, settings.correlation_default_days)
 
     frames = await _fetch_frames(
         market_data, tickers, resolved_days, settings.history_pad_calendar_days
@@ -289,7 +296,7 @@ async def compare_tickers(
     """Side-by-side performance/technical/volume comparison for `tickers`
     (already normalized, len >= 2). `portfolio_context` is always `None`
     here -- the caller stamps it on."""
-    resolved_days = days if days is not None else settings.compare_default_days
+    resolved_days = _resolve_days(days, settings.compare_default_days)
 
     frames = await _fetch_frames(
         market_data, tickers, resolved_days, settings.history_pad_calendar_days
