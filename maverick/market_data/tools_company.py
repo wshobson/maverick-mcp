@@ -168,12 +168,11 @@ async def get_financial_statements(
 async def get_insider_trades(ticker: str, limit: int = 20) -> dict[str, Any]:
     """Get recent share transactions by a company's directors and officers.
 
-    Returns `trades`, newest first, with the date, insider, position, Yahoo's
-    description (for example "Sale at price 345.04 per share."), number of
-    shares, value, and whether ownership is direct or indirect. When the
-    description is null, Yahoo does not say what the transaction was, so do not
-    count it as a purchase or a sale. `trades_available` counts every
-    transaction Yahoo has.
+    Returns `trades`, newest first, each with `date`, `insider`, `position`,
+    `description` (Yahoo's words, for example "Sale at price 345.04 per share."),
+    `shares`, `value`, and `ownership` (direct or indirect). When `description`
+    is null, Yahoo does not say what the transaction was, so do not count it as a
+    purchase or a sale. `trades_available` counts every transaction Yahoo has.
 
     Use this for "are insiders buying or selling". It covers what
     market_data_get_sec_filings leaves out: Forms 3, 4, and 144. Data is cached
@@ -215,11 +214,11 @@ async def get_sec_filings(
 async def get_analyst_ratings(ticker: str) -> dict[str, Any]:
     """Get analyst price targets and buy, hold, and sell counts for a stock.
 
-    Use this for "what do analysts think of it". Returns `price_targets`, the
-    current price with the low, mean, median, and high target, and
-    `recommendations`, the number of strong buy, buy, hold, sell, and strong
-    sell ratings now and in each of the last few months (`months_ago` 0 is this
-    month). Prices are in `currency`; GBp means pence, not pounds.
+    Use this for "what do analysts think of it". Returns `price_targets`
+    (`current`, `low`, `mean`, `median`, `high`), null when Yahoo has only
+    ratings, and `recommendations`, the `strong_buy`, `buy`, `hold`, `sell`, and
+    `strong_sell` counts for this month (`months_ago` 0) and each of the last few
+    months. Prices are in `currency`; GBp means pence, not pounds.
 
     For analysts' EPS and revenue estimates use market_data_get_earnings. Data
     comes from Yahoo and is cached for 6 hours. A ticker that no analyst rates,

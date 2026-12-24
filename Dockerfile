@@ -35,7 +35,7 @@ RUN uv sync --frozen --no-dev --no-editable --no-install-project \
 # Then install the project itself as a regular (non-editable) package.
 # README.md is copied here, not above, because the package metadata needs
 # it and a README edit must not invalidate the dependency layer.
-COPY README.md ./
+COPY README.md LICENSE ./
 COPY maverick ./maverick
 RUN uv sync --frozen --no-dev --no-editable --extra backtesting --extra research
 

@@ -251,13 +251,15 @@ async def screening_get_by_criteria(
     limit: int = 20,
     screen: _Screen = "bullish",
 ) -> dict[str, Any]:
-    """Filter the saved results of any one screen by price, volume, or score.
+    """Filter one screen's saved results by maximum price, minimum volume, or score.
 
     Use this for a question with conditions, such as bearish stocks under $50 that
     trade over 1 million shares. A stock must meet every filter you set. To see only
     the top results of one screen, use screening_get_bullish, screening_get_bearish,
-    or screening_get_supply_demand, which also explain that screen's scores and
-    result fields.
+    or screening_get_supply_demand, which also explain that screen's scores.
+
+    Each result has `symbol`, `close`, `combined_score`, `momentum_score`,
+    `indicators` (with `volume`), `flags`, and `reason`.
 
     Searches only stocks that passed the chosen screen, not the whole market, and
     lists the highest score first.
@@ -314,8 +316,9 @@ async def screening_run_screens(
     slow. No API key is needed. For one stock use
     technical_get_full_technical_analysis instead.
 
-    Each screen keeps one set of results per day. A second run on the same day
-    replaces that day's set, even if it covers fewer symbols. If no prices can be
+    Each screen keeps one set of results per day, and earlier days are kept. A
+    second run on the same day writes that day's set again from the symbols it
+    covers, so symbols it leaves out are no longer in it. If no prices can be
     loaded, the saved results stay. Symbols with under 200 days of prices (221 for
     supply_demand) never qualify. With no symbols to screen, it returns an error
     that says how to add some.
