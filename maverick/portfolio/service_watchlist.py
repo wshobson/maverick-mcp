@@ -80,10 +80,10 @@ async def add_item(
     await _ensure_watchlist_schema(engine)
 
     def _write() -> WatchlistItemPayload:
-        # Reserve the writer first. SQLite reuses the ID of a deleted list, so
-        # an item saved just after a delete would turn up on the next list.
+        # An item saved just after its list was deleted could not be removed, and
+        # SQLite reuses the ID, so it would turn up on the next list.
         with session_scope(session_factory, sqlite_immediate=True) as session:
-            if not watchlist.watchlist_exists(session, watchlist_id):
+            if watchlist.lock_watchlist(session, watchlist_id) is None:
                 raise ValueError(f"Watchlist {watchlist_id} not found")
             return watchlist.add_item(session, watchlist_id, symbol, notes)
 
