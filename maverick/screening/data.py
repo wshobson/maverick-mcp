@@ -259,28 +259,31 @@ def read_latest_all(session: Session) -> AllScreeningResults:
 
 
 def read_by_criteria(
-    session: Session, criteria: ScreeningCriteria, limit: int
+    session: Session,
+    criteria: ScreeningCriteria,
+    limit: int,
+    screen: ScreenName = "bullish",
 ) -> list[ScreeningResult]:
-    """Return up to ``limit`` bullish rows from the latest snapshot matching ``criteria``.
+    """Return up to ``limit`` rows of ``screen``'s latest snapshot matching ``criteria``.
 
     All non-``None`` fields on ``criteria`` are AND-ed together. Note this
-    filters the latest bullish snapshot in Python rather than in SQL:
+    filters the latest snapshot in Python rather than in SQL:
     ``min_volume`` filters against ``indicators["volume"]``, and
     ``indicators`` is a JSON blob whose query syntax is dialect-specific
     (SQLite's JSON1 functions vs. Postgres' ``->>`` operator). Rather than
-    branch on dialect, this fetches every row of the latest bullish
+    branch on dialect, this fetches every row of the latest
     snapshot, applies every criterion -- including ``min_volume`` -- in
     Python, then slices to ``limit``. A row missing the ``volume`` indicator
     is excluded whenever ``min_volume`` is set (fail-closed).
     """
-    latest = _latest_date_for_screen(session, "bullish")
+    latest = _latest_date_for_screen(session, screen)
     if latest is None:
         return []
 
     rows = session.execute(
         select(SCR_RESULTS)
         .where(
-            SCR_RESULTS.c.screen == "bullish",
+            SCR_RESULTS.c.screen == screen,
             SCR_RESULTS.c.date_analyzed == latest,
         )
         .order_by(SCR_RESULTS.c.combined_score.desc())

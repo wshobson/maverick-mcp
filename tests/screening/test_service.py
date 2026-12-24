@@ -8,6 +8,7 @@ qualifying counts below are known ground truth, not guesses.
 
 import threading
 from datetime import date, timedelta
+from typing import get_args
 
 import numpy as np
 import pandas as pd
@@ -32,6 +33,7 @@ from maverick.screening.types import (
     LastRun,
     ScreeningCriteria,
     ScreeningResult,
+    ScreenName,
     ScreenUniverse,
 )
 
@@ -506,6 +508,69 @@ async def test_get_by_criteria_filters_by_the_momentum_a_run_stored(tmp_path):
     assert (
         await service.get_by_criteria(ScreeningCriteria(min_momentum_score=101)) == []
     )
+
+
+@pytest.mark.parametrize("screen", get_args(ScreenName))
+async def test_get_by_criteria_filters_the_chosen_screen(tmp_path, screen):
+    """Every screen stores the price, volume and score that the filters read."""
+    service = _service(tmp_path)
+    await service.run_all_screens("local")
+    everything = await service.get_by_criteria(ScreeningCriteria(), screen=screen)
+    assert everything
+    assert {row.screen for row in everything} == {screen}
+
+    best = everything[0]
+    volume = best.indicators["volume"]
+    assert volume is not None
+    met = {
+        "max_price": best.close,
+        "min_volume": int(volume),
+        "min_combined_score": best.combined_score,
+    }
+    matching = await service.get_by_criteria(ScreeningCriteria(**met), screen=screen)
+    assert best in matching
+
+    for missed in (
+        {"max_price": min(row.close for row in everything) - 0.01},
+        {"min_volume": 10**12},
+        {"min_combined_score": best.combined_score + 1},
+    ):
+        criteria = ScreeningCriteria(**{**met, **missed})
+        assert await service.get_by_criteria(criteria, screen=screen) == [], missed
+
+
+async def test_get_by_criteria_filters_supply_demand_by_momentum(tmp_path):
+    service = _service(tmp_path)
+    await service.run_screen("supply_demand")
+    [row] = await service.get_supply_demand()
+    assert row.momentum_score is not None
+
+    for minimum, expected in (
+        (row.momentum_score, [row]),
+        (row.momentum_score + 1, []),
+    ):
+        criteria = ScreeningCriteria(min_momentum_score=minimum)
+        found = await service.get_by_criteria(criteria, screen="supply_demand")
+        assert found == expected
+
+
+async def test_get_by_criteria_rejects_a_momentum_filter_for_bearish(tmp_path):
+    """Bearish rows have no momentum score, so the filter could never match."""
+    service = _service(tmp_path)
+    await service.run_screen("bearish")
+
+    with pytest.raises(ValueError, match="min_momentum_score does not work with"):
+        await service.get_by_criteria(
+            ScreeningCriteria(min_momentum_score=0), screen="bearish"
+        )
+
+
+async def test_get_by_criteria_rejects_an_unknown_screen(tmp_path):
+    with pytest.raises(ValueError, match="Unknown screen: 'bogus'"):
+        await _service(tmp_path).get_by_criteria(
+            ScreeningCriteria(),
+            screen="bogus",  # ty: ignore[invalid-argument-type]
+        )
 
 
 async def test_get_by_criteria_limit_is_clamped_to_settings_max_limit(tmp_path):

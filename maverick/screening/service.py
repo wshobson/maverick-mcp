@@ -194,14 +194,24 @@ class ScreeningService:
         return await asyncio.to_thread(_read)
 
     async def get_by_criteria(
-        self, criteria: ScreeningCriteria, limit: int | None = None
+        self,
+        criteria: ScreeningCriteria,
+        limit: int | None = None,
+        screen: ScreenName = "bullish",
     ) -> list[ScreeningResult]:
+        if screen not in _SCREEN_FUNCS:
+            raise ValueError(f"Unknown screen: {screen!r}")
+        if screen == "bearish" and criteria.min_momentum_score is not None:
+            raise ValueError(
+                "min_momentum_score does not work with the bearish screen, "
+                "because its results have no momentum score"
+            )
         await self._ensure_schema()
         resolved_limit = self._clamp_limit(limit)
 
         def _read() -> list[ScreeningResult]:
             with read_only_session_scope(self._session_factory) as session:
-                return read_by_criteria(session, criteria, resolved_limit)
+                return read_by_criteria(session, criteria, resolved_limit, screen)
 
         return await asyncio.to_thread(_read)
 

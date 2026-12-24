@@ -1,5 +1,6 @@
 """Tests for maverick.screening.tools."""
 
+from functools import partial
 from typing import Any, get_args
 
 import pytest
@@ -77,7 +78,7 @@ class StubService:
         self.bearish_calls: list[tuple[int | None, int | None]] = []
         self.supply_demand_calls: list[tuple[int | None, float | None]] = []
         self.all_calls = 0
-        self.criteria_calls: list[tuple[ScreeningCriteria, int | None]] = []
+        self.criteria_calls: list[tuple[ScreeningCriteria, int | None, str]] = []
         self.run_screen_calls: list[str] = []
         self.run_all_calls = 0
         self.universes: list[str] = []
@@ -102,6 +103,7 @@ class StubService:
         }
 
         self.raise_on_bullish: Exception | None = None
+        self.raise_on_criteria: Exception | None = None
         self.raise_on_run_screen: Exception | None = None
 
     async def get_bullish(
@@ -135,9 +137,14 @@ class StubService:
         )
 
     async def get_by_criteria(
-        self, criteria: ScreeningCriteria, limit: int | None = None
+        self,
+        criteria: ScreeningCriteria,
+        limit: int | None = None,
+        screen: str = "bullish",
     ) -> list[ScreeningResult]:
-        self.criteria_calls.append((criteria, limit))
+        self.criteria_calls.append((criteria, limit, screen))
+        if self.raise_on_criteria is not None:
+            raise self.raise_on_criteria
         return self.criteria_result
 
     async def run_screen(self, screen: str, universe: str = "combined") -> ScreenRun:
@@ -224,6 +231,11 @@ _EMPTY_READS = [
     ("bearish", "bearish_result", tools.screening_get_bearish),
     ("supply_demand", "supply_demand_result", tools.screening_get_supply_demand),
     ("bullish", "criteria_result", tools.screening_get_by_criteria),
+    (
+        "bearish",
+        "criteria_result",
+        partial(tools.screening_get_by_criteria, screen="bearish"),
+    ),
 ]
 _NOTHING_QUALIFIED = LastRun(date_analyzed="2026-12-23", symbols_qualified=0)
 
@@ -356,7 +368,7 @@ async def test_get_by_criteria_builds_criteria_and_returns_payload(stub_service)
     assert result["count"] == 1
     assert result["results"][0]["symbol"] == "GOOG"
     assert len(stub_service.criteria_calls) == 1
-    criteria, limit = stub_service.criteria_calls[0]
+    criteria, limit, _screen = stub_service.criteria_calls[0]
     assert criteria == ScreeningCriteria(
         min_momentum_score=60.0,
         min_volume=1_000_000,
@@ -369,9 +381,37 @@ async def test_get_by_criteria_builds_criteria_and_returns_payload(stub_service)
 async def test_get_by_criteria_defaults(stub_service):
     await tools.screening_get_by_criteria()
 
-    criteria, limit = stub_service.criteria_calls[0]
-    assert criteria == ScreeningCriteria()
-    assert limit == 20
+    assert stub_service.criteria_calls == [(ScreeningCriteria(), 20, "bullish")]
+
+
+@pytest.mark.parametrize("screen", get_args(ScreenName))
+async def test_get_by_criteria_filters_the_chosen_screen(stub_service, screen):
+    await tools.screening_get_by_criteria(screen=screen, max_price=50.0)
+
+    assert stub_service.criteria_calls == [
+        (ScreeningCriteria(max_price=50.0), 20, screen)
+    ]
+
+
+async def test_get_by_criteria_lists_the_screens_and_returns_the_error_payload(
+    stub_service,
+):
+    stub_service.raise_on_criteria = ValueError("Unknown screen: 'bogus'")
+    mcp = FastMCP("test")
+    tools.register(mcp)
+
+    async with Client(mcp) as client:
+        [tool] = [
+            t
+            for t in await client.list_tools()
+            if t.name == "screening_get_by_criteria"
+        ]
+        result = await client.call_tool(tool.name, {"screen": "bogus"})
+
+    screen = tool.input_schema["properties"]["screen"]
+    assert screen["enum"] == list(get_args(ScreenName))
+    assert screen["default"] == "bullish"
+    assert result.data == {"status": "error", "error": "Unknown screen: 'bogus'"}
 
 
 # ---------------------------------------------------------------------------

@@ -675,6 +675,34 @@ async def screening_technical_checks(c: Checks, client: Any) -> None:
         expected="Impossible price excludes all rows",
         check=lambda p: p["count"] == 0,
     )
+    for screen in ("bearish", "supply_demand"):
+        await c.call(
+            client,
+            f"screen-criteria-{screen}",
+            "screening_get_by_criteria",
+            {"screen": screen, "min_combined_score": 50, "min_volume": 1},
+            expected="Only that screen's results, with the filters applied",
+            check=lambda p, screen=screen: all(
+                r["screen"] == screen
+                and r["combined_score"] >= 50
+                and r["indicators"]["volume"] >= 1
+                for r in p["results"]
+            ),
+        )
+    await c.call(
+        client,
+        "screen-criteria-bearish-momentum",
+        "screening_get_by_criteria",
+        {"screen": "bearish", "min_momentum_score": 1},
+        status="error",
+    )
+    await c.call(
+        client,
+        "screen-criteria-invalid",
+        "screening_get_by_criteria",
+        {"screen": "unknown"},
+        status="error",
+    )
     await c.call(
         client,
         "screen-invalid",

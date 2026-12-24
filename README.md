@@ -181,7 +181,7 @@ trade is a local record and does not submit an order to a broker.
 | `screening_get_bearish` | Top bearish setup results, latest snapshot. |
 | `screening_get_supply_demand` | Top supply/demand breakout results, latest snapshot. |
 | `screening_get_all` | Latest snapshot across all three screens. |
-| `screening_get_by_criteria` | Bullish results filtered by arbitrary criteria. |
+| `screening_get_by_criteria` | One screen's results, filtered by price, volume, or score. |
 | `screening_run_screens` | Recompute one screen (or all three) and persist it (mutates). |
 
 `screening_run_screens` works on a new database. Its `universe` option picks

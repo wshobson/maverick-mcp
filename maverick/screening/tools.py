@@ -109,11 +109,11 @@ async def screening_get_bullish(
     """List the stocks that passed the bullish trend screen, highest score first.
 
     `combined_score` runs from 50 (needed to qualify) to 120: 25 points each for a
-    close above the 50, 150, and 200-day average, 25 when the 50-day average is
-    above the 150-day and that is above the 200-day, 10 for volume over 1.5 times
-    its 30-day average, and 10 for a 14-day RSI under 80. `momentum_score` (0 to
-    100) is 5 points for each percent the close is above the 200-day average. It is
-    null in results from older server versions.
+    close above the 50, 150, and 200-day average, 25 when those averages are in that
+    order from high to low, 10 for volume over 1.5 times its 30-day average, and 10
+    for a 14-day RSI under 80. `momentum_score` (0 to 100) is 5 points for each
+    percent the close is above the 200-day average. It is null in results from older
+    server versions.
 
     Each result also has the symbol, close, `indicators` (the values used), `flags`
     (which rules passed), and `reason`.
@@ -122,9 +122,9 @@ async def screening_get_bullish(
     Run that again when its day, `date_analyzed`, is too old. An empty list has a
     `message` if the screen never ran or no stock qualified.
 
-    To filter these results by price, volume, or momentum use
-    screening_get_by_criteria. For a stricter uptrend use
-    screening_get_supply_demand, and for weak stocks screening_get_bearish.
+    For a price, volume, or momentum filter use screening_get_by_criteria. For a
+    stricter uptrend use screening_get_supply_demand, and for weak stocks
+    screening_get_bearish.
 
     Args:
         limit: Most results to return, 1 to 100. Default 20. Below 1 is an
@@ -158,8 +158,8 @@ async def screening_get_bearish(
     Run that again when its day, `date_analyzed`, is too old. An empty list has a
     `message` if the screen never ran or no stock qualified.
 
-    For strong stocks use screening_get_bullish or screening_get_supply_demand. To
-    check one stock now use technical_get_full_technical_analysis.
+    For a price or volume filter use screening_get_by_criteria. For strong stocks
+    use screening_get_bullish or screening_get_supply_demand.
 
     Args:
         limit: Most results to return, 1 to 100. Default 20. Below 1 is an
@@ -181,9 +181,10 @@ async def screening_get_supply_demand(
     """List the stocks that passed the strict uptrend (supply and demand) screen.
 
     A stock qualifies only if its close is above its 50, 150, and 200-day averages,
-    the 50-day average is above the 150-day and that is above the 200-day, and the
-    200-day average has risen over the last month. It does not look for supply or
-    demand price zones. For looser rules use screening_get_bullish.
+    those averages are in that order from high to low, and the 200-day average has
+    risen over the last month. It does not look for supply or demand price zones.
+    For looser rules use screening_get_bullish, and for a price or volume filter
+    screening_get_by_criteria.
 
     `combined_score` is 50, plus 25 for volume over 1.2 times its 30-day average,
     plus 25 for a close within 25% of its 252-day high. The highest comes first,
@@ -248,36 +249,40 @@ async def screening_get_by_criteria(
     max_price: float | None = None,
     min_combined_score: int | None = None,
     limit: int = 20,
+    screen: _Screen = "bullish",
 ) -> dict[str, Any]:
-    """Filter the saved bullish screen results by price, volume, score, or momentum.
+    """Filter the saved results of any one screen by price, volume, or score.
 
-    Searches only the stocks that passed the bullish screen, not the whole
-    market and not the other two screens. A stock must meet every filter you
-    set. With no filter, the results are the same as screening_get_bullish,
-    which also explains the score and the result fields. Highest score first.
+    Use this for a question with conditions, such as bearish stocks under $50 that
+    trade over 1 million shares. A stock must meet every filter you set. To see only
+    the top results of one screen, use screening_get_bullish, screening_get_bearish,
+    or screening_get_supply_demand, which also explain that screen's scores and
+    result fields.
 
-    Use this instead of screening_get_bullish when you need a price ceiling or a
-    volume floor. For the other screens use screening_get_bearish or
-    screening_get_supply_demand.
+    Searches only stocks that passed the chosen screen, not the whole market, and
+    lists the highest score first.
 
-    Reads results that screening_run_screens saved earlier, without calculating
-    or using the network. Prices and volumes are the newest that run had, and
-    `date_analyzed` is the day it ran. If the list is empty, `message` says
-    whether the screen never ran or found no stock at all. Without a `message`,
-    no stock met your filters.
+    Reads what the newest screening_run_screens saved, without using the network.
+    Prices and volumes are the newest that run had, and `date_analyzed` is its day.
+    If the list is empty, `message` says whether the screen never ran or found no
+    stock at all. Without a `message`, no stock met your filters.
 
     Args:
         min_momentum_score: Lowest `momentum_score` to include, 0 to 100. For
             example, 50 means at least 10% above the 200-day average. Results
-            with a null score never match. Default: no filter.
+            with a null score never match. An error with "bearish", whose
+            results have no such score. Default: no filter.
         min_volume: Fewest shares traded on the last day of data, for example
             1000000. Default: no filter.
         max_price: Highest closing price to include, in the stock's own
             currency. Default: no filter.
-        min_combined_score: Lowest `combined_score` to include. Bullish scores
-            run from 50 to 120. Default: no filter.
+        min_combined_score: Lowest `combined_score` to include. Scores run from
+            50 to 120 for bullish, 40 to 100 for bearish, where higher means
+            weaker, and 50 to 100 for supply_demand. Default: no filter.
         limit: Most results to return, 1 to 100. Default 20. Below 1 is an
             error, and more than 100 counts as 100.
+        screen: Whose results to filter: "bullish" (default), "bearish", or
+            "supply_demand".
     """
     try:
         service = _require_service()
@@ -287,8 +292,10 @@ async def screening_get_by_criteria(
             max_price=max_price,
             min_combined_score=min_combined_score,
         )
-        results = await service.get_by_criteria(criteria, limit)
-        return await _results_payload(service, results, "bullish")
+        # The service rejects an unknown screen, as in screening_run_screens.
+        chosen = cast(ScreenName, screen)
+        results = await service.get_by_criteria(criteria, limit, chosen)
+        return await _results_payload(service, results, chosen)
     except Exception as exc:
         return {"status": "error", "error": str(exc)}
 
@@ -359,7 +366,7 @@ _READ_ONLY_TOOLS = (
     (screening_get_bearish, "Get bearish screen results"),
     (screening_get_supply_demand, "Get supply and demand screen results"),
     (screening_get_all, "Get results of all screens"),
-    (screening_get_by_criteria, "Filter bullish screen results"),
+    (screening_get_by_criteria, "Filter screen results"),
 )
 
 
