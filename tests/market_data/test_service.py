@@ -645,6 +645,32 @@ async def test_clear_cache_with_ticker_removes_only_that_symbols_quote(tmp_path)
     assert await cache.exists(generate_cache_key("md_quote", symbol="MSFT")) is True
 
 
+async def test_clear_cache_leaves_symbols_that_start_with_the_ticker(tmp_path):
+    symbols = ["A", "AA", "AAPL", "BRK", "BRK.B"]
+    info = {"currentPrice": 10.0, "previousClose": 9.0, "volume": 1}
+    cache = _cache(tmp_path)
+    service = MarketDataService(
+        _engine(tmp_path),
+        cache,
+        YFinanceFetcher(info_fn=lambda symbol: info),
+        MoverFetcher(),
+    )
+    for symbol in symbols:
+        await service.get_quote(symbol)
+
+    async def cached() -> list[str]:
+        keys = {s: generate_cache_key("md_quote", symbol=s) for s in symbols}
+        return [s for s, key in keys.items() if await cache.exists(key)]
+
+    assert await service.clear_cache("a") == 1
+    assert await cached() == ["AA", "AAPL", "BRK", "BRK.B"]
+    assert await service.clear_cache("BRK") == 1
+    assert await cached() == ["AA", "AAPL", "BRK.B"]
+    assert await service.clear_cache("brk.b") == 1
+    assert await cached() == ["AA", "AAPL"]
+    assert await service.clear_cache("A") == 0
+
+
 async def test_clear_cache_without_ticker_removes_all_quotes_and_overview(tmp_path):
     engine = _engine(tmp_path)
     cache = _cache(tmp_path)

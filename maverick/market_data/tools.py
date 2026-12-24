@@ -310,9 +310,8 @@ async def clear_market_cache(ticker: str | None = None) -> dict[str, Any]:
     minute for options, 5 minutes for news, and 6 hours for the rest.
 
     Args:
-        ticker: Symbol whose quote to clear, for example AAPL. Longer symbols
-            that start with it are cleared too, so "A" also clears AAPL.
-            Default: every quote and the market overview.
+        ticker: Symbol whose quote to clear, for example AAPL, spelled as in the
+            quote request. Default: every quote and the market overview.
     """
     try:
         service = _require_service()
