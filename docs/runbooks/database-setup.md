@@ -130,10 +130,11 @@ symbols only, and `universe.note` says so. If you have no symbols either, the
 tool returns an error.
 
 The first `combined` run on a new database fetches about 200 price histories.
-It took 27 seconds in a test on 2026-12-24. A later run on a day with no
-trading reads stored bars. On a trading day every run fetches again, because
-the current day's bar is not final (see
-[Adjusted-history freshness](#adjusted-history-freshness)).
+It took 14 seconds in a test on 2026-12-24. A later run on a day with no
+trading reads stored bars and took 2 seconds. On a trading day every run
+fetches again, because the current day's bar is not final (see
+[Adjusted-history freshness](#adjusted-history-freshness)); that took 12
+seconds.
 
 ## Connecting A Client After Setup
 

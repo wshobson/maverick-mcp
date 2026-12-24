@@ -297,8 +297,8 @@ finviz. Neither source is an execution feed for placing orders.
 The `screening_get_*` tools read stored results, and a new database has none.
 Call `screening_run_screens` first. With no options it screens the symbols you
 have loaded plus the largest US stocks, so it works on a new database with no
-API key. The first run fetches about 200 price histories and takes about half
-a minute.
+API key. The first run fetches about 200 price histories and takes about 15
+seconds.
 
 If you ran it with `universe="local"`, it screens only the symbols you have
 loaded. Fetch price history for your tickers first. A quote request alone does

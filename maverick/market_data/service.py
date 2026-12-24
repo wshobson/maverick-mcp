@@ -4,13 +4,18 @@ import asyncio
 import math
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
-from typing import Any, cast
+from typing import Any
 from zoneinfo import ZoneInfo
 
 import pandas as pd
 from sqlalchemy import Engine
 from sqlalchemy.orm import sessionmaker
 
+from maverick.market_data.calendars import (
+    default_calendar,
+    to_plain_date,
+    trading_days,
+)
 from maverick.market_data.config import MarketDataSettings, get_market_data_settings
 from maverick.market_data.data import (
     METADATA,
@@ -41,46 +46,6 @@ _MOVER_KINDS = ("gainers", "losers", "most_active")
 _DEFAULT_HISTORY_LOOKBACK_DAYS = 365
 _HISTORY_REFRESH_INTERVAL = timedelta(hours=24)
 _MARKET_TIMEZONE = ZoneInfo("America/New_York")
-_CALENDAR_BY_SUFFIX = {
-    "L": "LSE",
-    "T": "JPX",
-    "TO": "TSX",
-    "AX": "ASX",
-    "HK": "HKEX",
-    "DE": "XETR",
-}
-
-
-def _default_calendar(symbol: str) -> Any:
-    """Resolve supported Yahoo exchange suffixes; US/class-share symbols use NYSE."""
-    import pandas_market_calendars as mcal
-
-    _, separator, suffix = symbol.rpartition(".")
-    if not separator or suffix in {"A", "B"}:
-        return mcal.get_calendar("NYSE")
-    if suffix not in _CALENDAR_BY_SUFFIX:
-        raise ValueError(
-            f"Unsupported daily-history calendar for {symbol} (.{suffix}); "
-            "a matching trading calendar is required. Quotes and fundamentals "
-            "remain available."
-        )
-    return mcal.get_calendar(_CALENDAR_BY_SUFFIX[suffix])
-
-
-def _to_plain_date(value: Any) -> date:
-    """Normalize a calendar-schedule index entry to a tz-naive ``date``."""
-    if isinstance(value, pd.Timestamp):
-        if value.tzinfo is not None:
-            value = value.tz_localize(None)
-        return value.date()
-    if isinstance(value, datetime):
-        return value.date()
-    if isinstance(value, date):
-        return value
-    # A plain-callable calendar could hand back any date-like value; a real
-    # NaT can't occur here (calendar schedules never contain one), so the
-    # cast just resolves pandas' broader stub return type.
-    return cast(date, pd.Timestamp(value).date())
 
 
 def _quote_from_info(symbol: str, info: dict[str, Any]) -> Quote:
@@ -211,19 +176,7 @@ class MarketDataService:
     # -- price history --------------------------------------------------
 
     def _trading_days(self, start: date, end: date, calendar: Any) -> list[date]:
-        """Resolve exchange trading days in `[start, end]` via the chosen calendar.
-
-        Accepts either an object exposing `schedule(start_date, end_date) ->
-        DataFrame` (the real pandas-market-calendars shape, and its fakes)
-        or a plain callable returning an iterable of trading days.
-        """
-        schedule_fn = getattr(calendar, "schedule", None)
-        if schedule_fn is not None:
-            schedule = schedule_fn(start_date=start, end_date=end)
-            raw_days = list(schedule.index)
-        else:
-            raw_days = list(calendar(start, end))
-        return sorted({_to_plain_date(day) for day in raw_days})
+        return trading_days(start, end, calendar)
 
     def _read_range(self, symbol: str, start: date, end: date) -> pd.DataFrame:
         with read_only_session_scope(self._session_factory) as session:
@@ -273,7 +226,7 @@ class MarketDataService:
         )
         if frame.empty or not set(PRICE_COLUMNS) <= set(frame.columns):
             raise ValueError(message)
-        dates = [_to_plain_date(ts) for ts in frame.index]
+        dates = [to_plain_date(ts) for ts in frame.index]
         supplied = set(dates)
         first = min(dates)
         required = set(refresh.cached_dates) | {
@@ -332,7 +285,7 @@ class MarketDataService:
         calendar = (
             self._calendar
             if self._calendar is not None
-            else await asyncio.to_thread(_default_calendar, symbol)
+            else await asyncio.to_thread(default_calendar, symbol)
         )
         today = now.astimezone(getattr(calendar, "tz", _MARKET_TIMEZONE)).date()
         resolved_end = end or today

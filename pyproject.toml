@@ -215,7 +215,7 @@ type = "layers"
 layers = [
     "maverick.market_data.tools",
     "maverick.market_data.service",
-    "maverick.market_data.data | maverick.market_data.fetchers",
+    "maverick.market_data.data | maverick.market_data.fetchers | maverick.market_data.calendars",
     "maverick.market_data.config",
     "maverick.market_data.types",
 ]
