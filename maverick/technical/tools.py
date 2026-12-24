@@ -43,11 +43,12 @@ async def technical_get_rsi_analysis(
     includes the same 14-day RSI and the date of the newest bar.
 
     RSI is calculated here from daily closes adjusted for splits and dividends,
-    with Wilder's smoothing. While the market is open the newest bar is
-    unfinished, so the reading can still change. Prices come from Yahoo through
-    the same cache as market_data_get_price_history, so the ticker also joins
-    the "local" screening universe. An unknown ticker, or one with fewer bars
-    than `period`, returns an error.
+    with Wilder's smoothing. The newest bar is unfinished while the market is open.
+    An unknown ticker, or one with fewer bars than `period`, returns an error.
+
+    Prices come from Yahoo through the local cache of
+    market_data_get_price_history. The "local" universe of screening_run_screens is
+    the tickers you have loaded into it.
 
     Args:
         ticker: Stock, ETF, or US index symbol, such as AAPL, BRK.B, or ^GSPC.
@@ -81,18 +82,18 @@ async def technical_get_macd_analysis(
     of `macd`), and `histogram` (`macd` minus `signal_line`), in the ticker's
     price units, so they are not comparable between stocks. `indicator_signal`
     is "bullish" when `macd` is above the signal line, "bearish" below it, and
-    "neutral" when equal. `crossover` says whether `macd` crossed the signal
-    line on the newest daily bar; an earlier cross reads "no recent crossover".
+    "neutral" when equal. `crossover` covers only the newest daily bar.
 
     Use this when you need only MACD, or other periods than 12, 26, and 9. For a
-    general look at a stock call technical_get_full_technical_analysis once,
-    which includes the default MACD.
+    general look at a stock call technical_get_full_technical_analysis once.
 
     Averages are exponential, on daily closes adjusted for splits and dividends.
-    The newest bar is unfinished while the market is open. Prices come from
-    Yahoo through the same cache as market_data_get_price_history, so the ticker
-    also joins the "local" screening universe. An unknown ticker, or one with
-    too few bars, returns an error.
+    The newest bar is unfinished while the market is open. An unknown ticker, or
+    one with too few bars, returns an error.
+
+    Prices come from Yahoo through the local cache of
+    market_data_get_price_history. The "local" universe of screening_run_screens is
+    the tickers you have loaded into it.
 
     Args:
         ticker: Stock, ETF, or US index symbol, such as AAPL, BRK.B, or ^GSPC.
@@ -125,22 +126,22 @@ async def technical_get_support_resistance(
 ) -> dict[str, Any]:
     """Get the lowest low and highest high of a recent window as support and resistance.
 
-    Returns `support` and `resistance`, each a list with one price: the lowest
-    low and the highest high in the window. `bars_analyzed` is the number of
-    trading days used, and `method` is always "observed_range". This is the
-    plain price range. It does not look for pivots or several levels, and it
+    Returns `support` and `resistance`, each a list with one price, `bars_analyzed`
+    (the trading days used), and `method`, which is always "observed_range". This
+    is the plain price range. It does not look for pivots or several levels, and it
     does not predict anything.
 
     Use this when you need only these levels, or for a stock with under 200 days
     of history, which technical_get_full_technical_analysis rejects. That tool
-    returns the same levels together with trend and momentum indicators, so do
-    not call both.
+    returns the same levels with trend and momentum indicators, so do not call both.
 
     Prices are in the ticker's own currency, adjusted for splits and dividends,
-    and today's unfinished bar counts. They come from Yahoo through the same
-    cache as market_data_get_price_history, so the ticker also joins the "local"
-    screening universe. An unknown ticker, or a window without a trading day,
-    returns an error.
+    and today's unfinished bar counts. An unknown ticker, or a window without a
+    trading day, returns an error.
+
+    Prices come from Yahoo through the local cache of
+    market_data_get_price_history. The "local" universe of screening_run_screens is
+    the tickers you have loaded into it.
 
     Args:
         ticker: Stock, ETF, or US index symbol, such as AAPL, BRK.B, or ^GSPC.
@@ -164,26 +165,28 @@ async def technical_get_full_technical_analysis(
 ) -> dict[str, Any]:
     """Analyze one ticker's trend, momentum, volatility, and volume in one call.
 
-    Returns `current_price` (newest daily close), `outlook` ("strongly bullish"
-    to "strongly bearish"), `trend` (score, direction, ADX), `rsi` (14 days),
-    `macd` (12, 26, 9), `stochastic` (14, 3, 3), `bollinger` (20 days, 2
-    standard deviations), `volume` against its 10-day average, and `levels`
-    (support and resistance). `analysis_metadata.as_of` is the date of the
-    newest bar, which is unfinished while the market is open.
+    Returns `current_price` (newest daily close), `outlook` ("strongly bullish" to
+    "strongly bearish"), and these groups:
+    - `trend`: `score` (how many of 7 checks pass; 5 or more is bullish, 2 or fewer
+      bearish), `direction`, `adx`
+    - `rsi` (14 days) and `macd` (12, 26, 9), as in their own tools
+    - `stochastic` (14, 3, 3): `k`, `d`, `signal`, `crossover`
+    - `bollinger` (20 days, 2 deviations): `upper`, `middle`, `lower`,
+      `current_price`, `position`, `volatility`
+    - `volume`: `current`, 10-day `average`, `ratio`, `signal`
+    - `levels`: `support`, `resistance`
 
-    `trend.score` counts how many of 7 checks pass, such as the close above its
-    50-day average. 5 or more is bullish and 2 or fewer bearish. `outlook`
-    combines trend, RSI, MACD, and stochastic by fixed rules. It sums up past
-    prices and does not forecast.
+    `outlook` combines trend, RSI, MACD, and stochastic by fixed rules and is no
+    forecast. `analysis_metadata.as_of` dates the newest bar, which is unfinished
+    while the market is open.
 
-    Start here for a general look at a stock. Use technical_get_rsi_analysis or
-    technical_get_macd_analysis only for other periods or a single reading, and
-    technical_get_support_resistance for levels alone.
+    Start here for a general look at a stock. The other technical tools give one
+    reading or other periods. Needs 200 daily bars, so a recent listing returns an
+    error.
 
-    Needs 200 daily bars, so a recent listing returns an error; the other
-    technical tools can still work for it. Prices come from Yahoo through the
-    same cache as market_data_get_price_history, so the ticker also joins the
-    "local" screening universe.
+    Prices come from Yahoo through the local cache of
+    market_data_get_price_history. The "local" universe of screening_run_screens is
+    the tickers you have loaded into it.
 
     Args:
         ticker: Stock, ETF, or US index symbol, such as AAPL, BRK.B, or ^GSPC.

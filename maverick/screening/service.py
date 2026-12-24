@@ -94,7 +94,8 @@ class ScreeningService:
     `screens.py`).
 
     Owns the `scr_results` and `scr_runs` tables, created lazily (on first
-    async call, not in `__init__`) since construction itself should never touch the database.
+    async call, not in `__init__`) since construction itself should never touch
+    the database.
     """
 
     def __init__(

@@ -66,26 +66,22 @@ async def get_price_history(
 ) -> dict[str, Any]:
     """Get daily open, high, low, close, and volume bars for one ticker.
 
-    Returns a table: `columns`, `index` (dates, oldest first), and `data` (one
-    row per date), plus `record_count`. Prices are adjusted for splits and
-    dividends, so they can differ from what was paid on the day. Today's bar
-    keeps changing until the market closes. There is no row limit, and a year
-    is about 250 rows.
+    Returns a table: `columns`, `index` (dates, oldest first), `data` (one row per
+    date), and `record_count`. Prices are adjusted for splits and dividends, so
+    they can differ from what was paid on the day. Today's bar changes until the
+    market closes. A year is about 250 rows, and there is no row limit.
 
     For several tickers use market_data_get_price_history_batch, for only the
     latest price market_data_get_quote, and for indicators
     technical_get_full_technical_analysis.
 
-    Bars come from Yahoo through a local cache. They are fetched again when the
-    cached copy is over 24 hours old, lacks part of the range, or includes
-    today. A ticker that has bars stored by this tool also joins the "local"
-    universe of screening_run_screens, and no tool takes it out.
+    Bars come from Yahoo through a local cache, which is refreshed when it is over
+    24 hours old, lacks part of the range, or includes today. The "local" universe
+    of screening_run_screens is the tickers you have loaded into it.
 
-    A ticker without any bars in the range, because it is unknown, delisted, or
-    not listed yet, returns an error. A range without a finished trading day
-    returns success with `record_count` 0. Crypto, currency pairs, and exchanges
-    other than the US, London, Tokyo, Toronto, Australia, Hong Kong, and Xetra
-    return an error.
+    A weekend or holiday has 0 rows. When the range has a finished trading day, a
+    ticker without bars is an error. Only US, London, Tokyo, Toronto, Australia,
+    Hong Kong, and Xetra listings are supported, not crypto or currency pairs.
 
     Args:
         ticker: Stock, ETF, or US index symbol, for example AAPL, BRK.B, VOD.L,
@@ -111,21 +107,22 @@ async def get_price_history_batch(
 ) -> dict[str, Any]:
     """Get daily price bars for up to 50 tickers over the same dates.
 
-    `results` holds one entry per ticker: the same table that
+    `results` holds one entry per ticker: the table that
     market_data_get_price_history returns (`columns`, `index`, `data`,
-    `record_count`), or that ticker's own error. One bad ticker does not stop
-    the others. `success_count` and `error_count` add them up. An unknown ticker
-    counts as an error.
+    `record_count`), or that ticker's own error, for example for an unknown ticker.
+    One bad ticker does not stop the others. `success_count` and `error_count` add
+    them up.
 
-    Use this to compare tickers, or to load many of them into the "local"
-    universe of screening_run_screens. For one ticker use
-    market_data_get_price_history, which also describes price adjustment,
-    caching, and supported exchanges; all of that is the same here. For the
-    latest price only, use market_data_get_quote.
+    Use this to compare tickers. For one ticker use market_data_get_price_history,
+    and for the latest price only market_data_get_quote.
 
-    Every row comes back, so 50 tickers over one year is about 12,500 rows.
-    Shorten the date range for a long list. Tickers are fetched one after
-    another. More than 50 tickers, or a date that is not valid, fails the whole
+    Prices are adjusted for splits and dividends. US, London, Tokyo, Toronto,
+    Australia, Hong Kong, and Xetra listings are supported, not crypto or currency
+    pairs. Bars come through the same local cache as for one ticker. The "local"
+    universe of screening_run_screens is the tickers you have loaded into it.
+
+    Every row comes back: 50 tickers over one year is about 12,500 rows. Tickers are
+    fetched one after another. Over 50 tickers, or an invalid date, fails the whole
     call.
 
     Args:
@@ -216,14 +213,12 @@ async def get_stock_fundamentals(ticker: str) -> dict[str, Any]:
     `_percent` are percents. Revenue covers the last 12 months in the company's
     reporting currency, which can differ from the currency of its market cap.
 
-    For revenue and profit by year or quarter use
-    market_data_get_financial_statements, for price targets
-    market_data_get_analyst_ratings, and for only the price
+    For revenue by year or quarter use market_data_get_financial_statements, for
+    price targets market_data_get_analyst_ratings, and for only the price
     market_data_get_quote.
 
-    Fetched from Yahoo on every call, with no cache. Null means Yahoo has no
-    value. ETFs and indexes have few of these fields. A ticker that Yahoo has
-    nothing for, for example an unknown one, returns an error.
+    Fetched from Yahoo on every call. Null means Yahoo has no value, which is
+    common for ETFs and indexes. A ticker without any data is an error.
 
     Args:
         ticker: Stock symbol, for example AAPL, BRK.B, or VOD.L.
@@ -248,22 +243,20 @@ async def get_market_overview() -> dict[str, Any]:
     """Get today's US market picture: indexes, sectors, top movers, and volatility.
 
     Returns `indices` (S&P 500, Dow Jones, NASDAQ, Russell 2000, VIX, and the
-    10-year Treasury yield, each with price and change), `sectors` (change on
-    the day in percent for 11 sector ETFs, by sector name), `top_gainers` and
-    `top_losers` (up to 10 stocks each), `volatility` (VIX, its change in
-    percent, and `fear_level`: "low" under 20, "elevated" under 30, otherwise
-    "high"), and `last_updated` in UTC.
+    10-year Treasury yield, each with price and change), `sectors` (day change in
+    percent of 11 sector ETFs, by sector name), `top_gainers` and `top_losers` (up
+    to 10 stocks each), `volatility` (VIX, its change in percent, and `fear_level`:
+    "low" under 20, "elevated" under 30, otherwise "high"), and `last_updated` in
+    UTC.
 
-    Movers are stocks over $5 that moved more than 5% today, with average volume
-    above 1 million shares, from Finviz. If Finviz gives none, they are ranked
-    from a fixed list of 15 large US stocks instead, and the response does not
-    say so.
+    Index and sector changes compare the last two closes that Yahoo has; one with
+    fewer is left out. Movers come from Finviz: stocks over $5 that moved more than
+    5%, with average volume over 1 million shares. If Finviz gives none, they are
+    ranked from 15 large US stocks, and the response does not say so.
 
-    Use this for the market as a whole. For one ticker use market_data_get_quote.
-    To find stocks by trend rules use screening_run_screens. The whole result is
-    cached for 5 minutes; market_data_clear_market_cache without a ticker clears
-    it. Each index and sector change compares the last two closes that Yahoo has.
-    One with fewer than two is left out.
+    For one ticker use market_data_get_quote. To find stocks by trend use
+    screening_run_screens. Cached for 5 minutes; market_data_clear_market_cache
+    without a ticker clears it.
     """
     try:
         service = _require_service()
@@ -309,9 +302,9 @@ async def get_chart_links(ticker: str) -> dict[str, Any]:
 async def clear_market_cache(ticker: str | None = None) -> dict[str, Any]:
     """Clear cached quotes, so the next request gets a new price from Yahoo.
 
-    With a ticker, this clears its cached quote. Without one, it clears every
-    cached quote and the cached market overview. Returns `entries_cleared`,
-    which is 0 when nothing was cached.
+    With a ticker, this clears the cached quote of that exact symbol only. Without
+    one, it clears every cached quote and the cached market overview. Returns
+    `entries_cleared`, which is 0 when nothing was cached.
 
     This is rarely needed, because quotes expire after 60 seconds and the market
     overview after 5 minutes. Use it only when you need a newer
@@ -324,8 +317,9 @@ async def clear_market_cache(ticker: str | None = None) -> dict[str, Any]:
     minute for options, 5 minutes for news, and 6 hours for the rest.
 
     Args:
-        ticker: Symbol whose quote to clear, for example AAPL, spelled as in the
-            quote request. Default: every quote and the market overview.
+        ticker: The one symbol whose quote to clear, for example AAPL, spelled as
+            in the quote request (BRK.B and BRK-B are separate). Upper or lower
+            case does not matter. Default: every quote and the market overview.
     """
     try:
         service = _require_service()

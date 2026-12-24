@@ -1,6 +1,6 @@
 """Tests for maverick.screening.tools."""
 
-from typing import Any
+from typing import Any, get_args
 
 import pytest
 from fastmcp import Client, FastMCP
@@ -441,12 +441,43 @@ async def test_run_screens_reports_a_fallback_to_local_symbols(stub_service):
     assert result["universe"]["note"] == note
 
 
-async def test_run_screens_unknown_universe_returns_error_payload(stub_service):
-    stub_service.raise_on_run_screen = ValueError("Unknown universe: 'sp500'")
+async def test_run_screens_schema_lists_the_allowed_values(stub_service):
+    mcp = FastMCP("test")
+    tools.register(mcp)
 
-    result = await tools.screening_run_screens(screen="bullish", universe="sp500")
+    async with Client(mcp) as client:
+        [tool] = [
+            t for t in await client.list_tools() if t.name == "screening_run_screens"
+        ]
 
-    assert result == {"status": "error", "error": "Unknown universe: 'sp500'"}
+    screen, universe = (
+        tool.input_schema["properties"][name] for name in ("screen", "universe")
+    )
+    assert screen["anyOf"][0]["enum"] == list(get_args(ScreenName))
+    assert screen["default"] is None
+    assert universe["enum"] == list(get_args(UniverseName))
+    assert universe["default"] == "combined"
+
+
+@pytest.mark.parametrize(
+    ("arguments", "error"),
+    [
+        ({"screen": "bogus"}, "Unknown screen: 'bogus'"),
+        ({"screen": "bullish", "universe": "sp500"}, "Unknown universe: 'sp500'"),
+    ],
+)
+async def test_run_screens_returns_the_error_payload_for_other_values(
+    stub_service, arguments, error
+):
+    """The schema lists the values, but the service is what checks them."""
+    stub_service.raise_on_run_screen = ValueError(error)
+    mcp = FastMCP("test")
+    tools.register(mcp)
+
+    async with Client(mcp) as client:
+        result = await client.call_tool("screening_run_screens", arguments)
+
+    assert result.data == {"status": "error", "error": error}
 
 
 def _assert_explains_how_to_add_symbols(result: dict[str, Any]) -> None:
