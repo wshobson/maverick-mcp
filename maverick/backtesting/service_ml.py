@@ -31,7 +31,10 @@ from maverick.backtesting.service_support import (
 from maverick.backtesting.service_walk_forward import _WalkForwardMixin
 from maverick.backtesting.strategies.base import Strategy
 from maverick.backtesting.strategies.ml.adaptive import AdaptiveStrategy
-from maverick.backtesting.strategies.ml.ensemble import StrategyEnsemble
+from maverick.backtesting.strategies.ml.ensemble import (
+    WEIGHTING_METHODS,
+    StrategyEnsemble,
+)
 from maverick.backtesting.strategies.ml.ml_predictor import MLPredictor
 from maverick.backtesting.strategies.ml.regime_aware import RegimeAwareStrategy
 from maverick.backtesting.strategies.ml.regime_detector import MarketRegimeDetector
@@ -334,6 +337,11 @@ class _ExtendedBacktestingMixin(_WalkForwardMixin):
         initial_capital: float = 10000.0,
     ) -> EnsembleBacktestResult:
         async def _impl() -> EnsembleBacktestResult:
+            if weighting_method not in WEIGHTING_METHODS:
+                raise ValueError(
+                    f"Unknown weighting_method {weighting_method!r}. "
+                    f"Use one of: {', '.join(WEIGHTING_METHODS)}"
+                )
             strategy_list = base_strategies or ["sma_cross", "rsi", "macd"]
             start, end = resolve_dates(start_date, end_date, default_days=365)
 

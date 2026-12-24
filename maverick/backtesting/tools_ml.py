@@ -232,12 +232,12 @@ async def backtesting_create_strategy_ensemble(
         symbols: Stock or ETF symbols, for example ["AAPL", "MSFT", "SPY"]. Only the
             first five are tested.
         base_strategies: Strategy names from backtesting_list_strategies, each used
-            with its default settings. An unknown name is an error. Default:
-            sma_cross, rsi, and macd.
+            with its default settings. An unknown or repeated name is an error.
+            Default: sma_cross, rsi, and macd.
         weighting_method: "performance" favors strategies with a better recent Sharpe
             ratio, "volatility" favors steadier ones, and "equal" treats them alike.
-            Weights are reset every 20 trading days from the last 50. Default
-            "performance". Any other value acts as "equal".
+            Any other name is an error. Weights are reset every 20 trading days from
+            the last 50. Default "performance".
         start_date: First day of prices as YYYY-MM-DD. Default: 365 days before
             end_date.
         end_date: Last day of prices as YYYY-MM-DD. Default: today.

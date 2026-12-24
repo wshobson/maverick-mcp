@@ -596,6 +596,11 @@ Run a backtest using an ML-enhanced strategy.
 }
 ```
 
+`ml_metrics` also has `feature_importance` for `ml_predictor` (every feature,
+the values add up to 1), `regime_analysis` for `regime_aware`, and
+`strategy_weights` for `ensemble`, one weight for each of its two crossovers:
+`SMA Crossover (10/20)` and `SMA Crossover (5/15)`.
+
 ### backtesting_train_ml_predictor
 
 Train a random-forest ML predictor model for trading signals.
@@ -712,7 +717,7 @@ SMA-crossover variant) and keeps its own template name in the result, so
 `final_strategy_weights`/`strategy_performance_analysis` stay separately
 addressable per requested strategy rather than collapsing onto one shared
 key. An unknown name raises a clear error rather than being silently
-dropped.
+dropped, and so does a name listed more than once.
 
 Only the first five requested `symbols` are eligible for backtesting. A failed
 history fetch or fewer than 100 bars skips that symbol; a later symbol does not
@@ -730,7 +735,7 @@ history-fetch failure.
 **Parameters**:
 - `symbols` (list[str], required)
 - `base_strategies` (list[str], optional; defaults to `["sma_cross", "rsi", "macd"]`)
-- `weighting_method` (str, default: "performance"): `performance`, `equal`, or `volatility`
+- `weighting_method` (str, default: "performance"): `performance`, `equal`, or `volatility`; any other value is an error
 - `start_date`, `end_date` (str, optional)
 - `initial_capital` (float, default: 10000.0)
 

@@ -37,7 +37,8 @@ class SimpleMovingAverageStrategy(Strategy):
 
     @property
     def name(self) -> str:
-        return "SMA Crossover"
+        fast, slow = self.parameters["fast_period"], self.parameters["slow_period"]
+        return f"SMA Crossover ({fast}/{slow})"
 
     @property
     def description(self) -> str:

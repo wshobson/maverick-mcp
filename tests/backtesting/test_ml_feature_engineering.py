@@ -231,16 +231,15 @@ class TestMLPredictor:
         with pytest.raises(ValueError, match="must be trained"):
             MLPredictor().predict(pd.DataFrame({"close": [1.0, 2.0]}))
 
-    def test_get_feature_importance_is_always_empty(self, ohlcv):
-        """Characterizes a legacy quirk, not a fix: `get_feature_importance`
-        calls `extract_all_features(pd.DataFrame())` (an *empty* frame) just
-        to read off column names, but `extract_all_features` early-returns
-        an empty frame for empty input (`if data is None or data.empty:
-        return pd.DataFrame()`). `zip(feature_names, ..., strict=False)`
-        then always yields nothing, so this method always returns `{}` --
-        identical to the legacy module, preserved as-is per the port's
-        no-behavior-change rule.
-        """
+    def test_get_feature_importance_names_the_trained_features(self, ohlcv):
         predictor = MLPredictor(random_state=42, n_estimators=50, max_depth=5)
-        predictor.train(ohlcv)
-        assert predictor.get_feature_importance() == {}
+        metrics = predictor.train(ohlcv)
+
+        importance = predictor.get_feature_importance()
+
+        assert importance == metrics["feature_importance"]
+        assert len(importance) == metrics["n_features"]
+        assert sum(importance.values()) == pytest.approx(1.0)
+
+    def test_get_feature_importance_before_training_is_empty(self):
+        assert MLPredictor().get_feature_importance() == {}

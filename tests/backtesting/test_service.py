@@ -446,6 +446,26 @@ async def test_run_ml_strategy_backtest_each_branch(ohlcv, strategy_type):
     assert result.ml_metrics["strategy_type"] == strategy_type
 
 
+async def test_run_ml_strategy_backtest_reports_feature_importance(ohlcv):
+    service = _service(StubMarketData(ohlcv))
+
+    result = await service.run_ml_strategy_backtest("AAPL", n_estimators=10)
+
+    importance = result.ml_metrics["feature_importance"]
+    assert importance == result.ml_metrics["training_metrics"]["feature_importance"]
+    assert importance
+
+
+async def test_run_ml_strategy_backtest_ensemble_reports_every_weight(ohlcv):
+    service = _service(StubMarketData(ohlcv))
+
+    result = await service.run_ml_strategy_backtest("AAPL", strategy_type="ensemble")
+
+    weights = result.ml_metrics["strategy_weights"]
+    assert list(weights) == ["SMA Crossover (10/20)", "SMA Crossover (5/15)"]
+    assert sum(weights.values()) == pytest.approx(1.0)
+
+
 async def test_run_ml_strategy_backtest_rejects_unsupported_type(ohlcv):
     service = _service(StubMarketData(ohlcv))
 
@@ -629,6 +649,28 @@ async def test_create_strategy_ensemble_raises_clearly_for_unknown_base_strategy
         await service.create_strategy_ensemble(
             ["AAPL"], base_strategies=["not_a_strategy"]
         )
+
+
+async def test_create_strategy_ensemble_rejects_a_repeated_strategy(ohlcv):
+    market_data = StubMarketData(ohlcv)
+
+    with pytest.raises(ValueError, match="more than once: SMA Crossover"):
+        await _service(market_data).create_strategy_ensemble(
+            ["AAPL"], base_strategies=["sma_cross", "rsi", "sma_cross"]
+        )
+    assert market_data.calls == []
+
+
+async def test_create_strategy_ensemble_rejects_unknown_weighting_method(ohlcv):
+    market_data = StubMarketData(ohlcv)
+
+    with pytest.raises(
+        ValueError, match="'magic'. Use one of: performance, equal, volatility"
+    ):
+        await _service(market_data).create_strategy_ensemble(
+            ["AAPL"], weighting_method="magic"
+        )
+    assert market_data.calls == []
 
 
 async def test_create_strategy_ensemble_rsi_and_macd_use_real_signal_logic(ohlcv):
