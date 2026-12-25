@@ -5,6 +5,7 @@
 [![CI](https://github.com/wshobson/maverick-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/wshobson/maverick-mcp/actions/workflows/ci.yml)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Listed on mcpservers.org](https://mcpservers.org/badge.svg)](https://mcpservers.org/servers/wshobson/maverick-mcp)
 
 [![MaverickMCP MCP server – quality and maintenance score on Glama](https://glama.ai/mcp/servers/wshobson/maverick-mcp/badges/card.svg)](https://glama.ai/mcp/servers/wshobson/maverick-mcp)
 
