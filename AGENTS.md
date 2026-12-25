@@ -25,8 +25,9 @@ config or a database forward from a pre-v1.0 install, read
 - `maverick/platform/`: the shared seam -- database, cache, HTTP resilience,
   telemetry, and the BYOK LLM factory. The only place that reads env vars.
 - `maverick/market_data/`, `technical/`, `screening/`, `portfolio/`: core
-  domains, each `types.py` -> `config.py` -> `data.py` -> `service.py` ->
-  `tools.py`. Import contracts and structural tests enforce that layering.
+  domains, each `types.py` -> `config.py` -> `data.py` (when the domain owns
+  tables) -> `service.py` -> `tools.py`. Import contracts and structural tests
+  enforce that layering.
 - `maverick/backtesting/`, `research/`: optional-extra domains
   (`[backtesting]`, `[research]`); each degrades to zero registered tools
   with one warning when its extra is absent.
