@@ -4,7 +4,7 @@ from functools import lru_cache
 
 from pydantic import BaseModel, Field
 
-from maverick.platform.config import _env_int
+from maverick.platform.config import _env_int, _env_str
 
 _DEFAULT_INDICES: dict[str, str] = {
     "^GSPC": "S&P 500",
@@ -49,6 +49,10 @@ class MarketDataSettings(BaseModel):
     )
     # Used for option Greeks only when Yahoo's Treasury bill rate is missing.
     risk_free_rate_fallback_percent: float = 4.0
+    # Optional: enables market_data_get_crowd_sentiment. Empty means off.
+    assetfeed_api_key: str = Field(
+        default_factory=lambda: _env_str("ASSETFEED_API_KEY", ""), repr=False
+    )
     mover_limit_default: int = 10
     history_batch_max: int = 50
     indices: dict[str, str] = Field(default_factory=lambda: dict(_DEFAULT_INDICES))

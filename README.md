@@ -156,6 +156,7 @@ trade is a local record and does not submit an order to a broker.
 | `market_data_get_options_chain` | Option contracts nearest the current price for one expiration. Delta, gamma, theta, and vega are Black-Scholes estimates, not exchange data. |
 | `market_data_get_earnings` | Next earnings date, EPS and revenue estimates, and past results with surprise percent. |
 | `market_data_get_news` | Recent headlines with publisher, time, link, and a short summary when available. |
+| `market_data_get_crowd_sentiment` | Optional, registered only with `ASSETFEED_API_KEY`: daily tone of public posts about a stock, ETF, or coin from [AssetFeed](https://assetfeed.com/market-data/api?utm_source=github&utm_medium=pr&utm_campaign=integrations&utm_content=maverick-mcp), up to 7 days, newest possibly the day before yesterday. Not a trading signal. |
 | `market_data_get_financial_statements` | Income statement, balance sheet, or cash flow, annual or quarterly. Returns key rows by default, or every row on request. |
 | `market_data_get_insider_trades` | Share transactions by directors and officers. |
 | `market_data_get_sec_filings` | Recent filings with links. Yahoo's list leaves out Forms 3, 4, and 144, so each result also links to SEC EDGAR. |
@@ -277,6 +278,7 @@ file lists the supported settings.
 | `LLM_BASE_URL` | Set a custom endpoint, required for `openai_compatible`. |
 | `LLM_TEMPERATURE` | Optionally override the model's sampling temperature. Omit it to use the provider default. |
 | `EXA_API_KEY` | Enable Exa web search for research. |
+| `ASSETFEED_API_KEY` | Add the optional crowd sentiment tool. |
 | `RESEARCH_SEARCH_BACKEND`, `SEARXNG_BASE_URL` | Use `searxng` with a server that supports JSON responses instead of Exa. |
 | `RESEARCH_SEARCH_BACKEND`, `YDC_API_KEY` | Use `youcom` for You.com search instead of Exa. Without a key, You.com allows 100 queries a day; `YDC_API_KEY` is optional and raises the limit. |
 
