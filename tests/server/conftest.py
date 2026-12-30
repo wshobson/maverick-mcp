@@ -37,7 +37,7 @@ from maverick.research.config import reset_research_settings
 from maverick.screening.config import reset_screening_settings
 from maverick.technical.config import reset_technical_settings
 
-_ENV_VARS_TO_CLEAR = ("CI", "GITHUB_ACTIONS")
+_ENV_VARS_TO_CLEAR = ("CI", "GITHUB_ACTIONS", "ASSETFEED_API_KEY")
 
 
 def _reset_all_settings() -> None:
