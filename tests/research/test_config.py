@@ -18,6 +18,7 @@ _ENV_VARS = (
     "RESEARCH_SEARCH_BACKEND",
     "SEARXNG_BASE_URL",
     "YDC_API_KEY",
+    "SEARCHAPI_API_KEY",
 )
 
 
@@ -151,3 +152,19 @@ def test_youcom_backend_reads_an_optional_ydc_api_key(monkeypatch):
     key = ResearchSettings().ydc_api_key
     assert key is not None
     assert key.get_secret_value() == "ydc-key"
+
+
+def test_searchapi_backend_reads_its_key_as_a_secret(monkeypatch):
+    monkeypatch.setenv("RESEARCH_SEARCH_BACKEND", "searchapi")
+
+    s = ResearchSettings()
+
+    assert s.search_backend == "searchapi"
+    assert s.searchapi_api_key is None
+
+    monkeypatch.setenv("SEARCHAPI_API_KEY", "searchapi-key")
+
+    key = ResearchSettings().searchapi_api_key
+    assert key is not None
+    assert key.get_secret_value() == "searchapi-key"
+    assert "searchapi-key" not in repr(key)

@@ -24,7 +24,7 @@ depth -- so, unlike `market_data`, the collaborator here can't be a single long-
 handed to the constructor. `AgentFactory` (`service_support.py`) is a `Protocol` called once per
 research call with the resolved `persona`/`default_depth` and the search `timeframe`, returning a `ResearchRunner` (the
 structural subset of `DeepResearchAgent`'s public surface this service actually calls). The
-default factory (`_build_default_agent`) constructs a real `ExaSearchProvider` (or `SearXNGProvider` or `YouComSearchProvider`, per `ResearchSettings.search_backend`) +
+default factory (`_build_default_agent`) constructs a real `ExaSearchProvider` (or `SearXNGProvider`, `YouComSearchProvider`, or `SearchApiProvider`, per `ResearchSettings.search_backend`) +
 `DeepResearchAgent`; tests inject a fake `agent_factory` that returns a scripted double, never
 touching langgraph/langchain/exa-py.
 
@@ -106,6 +106,7 @@ from maverick.research.agents.graph import DeepResearchAgent
 from maverick.research.config import ResearchSettings, get_research_settings
 from maverick.research.providers.base import WebSearchProvider
 from maverick.research.providers.exa import ExaSearchProvider
+from maverick.research.providers.searchapi import SearchApiProvider
 from maverick.research.providers.searxng import SearXNGProvider, time_range_for
 from maverick.research.providers.youcom import YouComSearchProvider, freshness_for
 from maverick.research.service_support import (
@@ -119,6 +120,7 @@ from maverick.research.service_support import (
     require_known_depth,
     require_known_persona,
     require_known_timeframe,
+    search_configured,
     themes,
     timeout_error,
     timeout_seconds_for,
@@ -188,6 +190,16 @@ class ResearchService:
                 settings=self._settings,
                 freshness=freshness_for(timeframe or self._settings.default_timeframe),
             )
+        elif self._settings.search_backend == "searchapi":
+            assert self._settings.searchapi_api_key is not None, (
+                "_build_default_agent must only run after _configuration_error confirms "
+                "searchapi_api_key is set"
+            )
+            search = SearchApiProvider(
+                self._settings.searchapi_api_key.get_secret_value(),
+                settings=self._settings,
+                timeframe=timeframe or self._settings.default_timeframe,
+            )
         else:
             assert self._settings.exa_api_key is not None, (
                 "_build_default_agent must only run after _configuration_error confirms "
@@ -204,14 +216,6 @@ class ResearchService:
             default_depth=default_depth,
             max_sources=max_sources,
         )
-
-    def _search_configured(self) -> bool:
-        """Whether the selected search backend has what it needs."""
-        if self._settings.search_backend == "searxng":
-            return self._settings.searxng_base_url is not None
-        if self._settings.search_backend == "youcom":
-            return True  # keyless free tier; YDC_API_KEY is optional
-        return self._settings.exa_api_key is not None
 
     def _configuration_error(
         self, request_id: str, **extra: object
@@ -230,7 +234,7 @@ class ResearchService:
             return configuration_error(problem, request_id=request_id, **extra)
         problem = configuration_problem(
             search_backend=self._settings.search_backend,
-            search_configured=self._search_configured(),
+            search_configured=search_configured(self._settings),
             llm_provider=provider.value if provider is not None else None,
             valid_llm_providers=_VALID_LLM_PROVIDERS,
         )
@@ -247,6 +251,8 @@ class ResearchService:
         if backend == "exa":
             return timeframe
         window = timeframe or self._settings.default_timeframe
+        if backend == "searchapi":
+            return window  # has a filter for every accepted timeframe
         applied = (
             time_range_for(window) if backend == "searxng" else freshness_for(window)
         )
