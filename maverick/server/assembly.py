@@ -6,6 +6,7 @@ import maverick
 from maverick.backtesting import backtesting_extra_available
 from maverick.backtesting import tools as backtesting_tools
 from maverick.market_data import tools as market_data_tools
+from maverick.market_data import tools_sentiment
 from maverick.market_data.fetchers import YFinanceFetcher, build_mover_fetcher
 from maverick.market_data.service import MarketDataService
 from maverick.platform.cache import Cache
@@ -92,6 +93,7 @@ def build_server() -> FastMCP:
 
     market_data_tools.configure(market_data)
     market_data_tools.register(mcp)
+    tools_sentiment.register(mcp)
 
     screening_tools.configure(screening)
     screening_tools.register(mcp)
