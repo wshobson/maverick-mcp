@@ -117,11 +117,17 @@ def merge_search_results(
     return results
 
 
+def _publisher_url(source: dict[str, Any]) -> str:
+    """The URL that names a source's publisher. It differs from `url` only when a
+    provider had to return a search-engine redirect as the link."""
+    return source.get("publisher_url") or source.get("url", "")
+
+
 def calculate_source_credibility(content: dict[str, Any]) -> float:
     """Calculate credibility score for a single analyzed source."""
     score = 0.5
 
-    url = content.get("url", "")
+    url = _publisher_url(content)
     if any(domain in url for domain in [".gov", ".edu", ".org"]):
         score += 0.2
     elif any(
@@ -158,7 +164,7 @@ def calculate_source_diversity(sources: list[dict[str, Any]]) -> float:
     """Fraction of validated sources drawn from distinct domains. See module docstring."""
     if not sources:
         return 0.0
-    domains = {urlparse(s.get("url", "")).netloc for s in sources if s.get("url")}
+    domains = {urlparse(_publisher_url(s)).netloc for s in sources if s.get("url")}
     return len(domains) / len(sources)
 
 
@@ -307,7 +313,9 @@ def calculate_research_confidence(sources: list[dict[str, Any]]) -> float:
         s.get("analysis", {}).get("relevance_score", 0.5) for s in sources
     ) / len(sources)
 
-    unique_domains = len({urlparse(s["url"]).netloc for s in sources if s.get("url")})
+    unique_domains = len(
+        {urlparse(_publisher_url(s)).netloc for s in sources if s.get("url")}
+    )
     diversity_factor = min(unique_domains / 5, 1.0)
 
     confidence = (

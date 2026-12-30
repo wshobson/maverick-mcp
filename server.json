@@ -122,7 +122,7 @@
         },
         {
           "name": "RESEARCH_SEARCH_BACKEND",
-          "description": "Optional research search backend: exa (default), searxng, or youcom.",
+          "description": "Optional research search backend: exa (default), searxng, youcom, or searchapi.",
           "isRequired": false,
           "isSecret": false
         },
@@ -135,6 +135,12 @@
         {
           "name": "YDC_API_KEY",
           "description": "Optional You.com API key; used when RESEARCH_SEARCH_BACKEND=youcom. Without it, You.com allows 100 queries a day.",
+          "isRequired": false,
+          "isSecret": true
+        },
+        {
+          "name": "SEARCHAPI_API_KEY",
+          "description": "Optional SearchApi API key; required when RESEARCH_SEARCH_BACKEND=searchapi.",
           "isRequired": false,
           "isSecret": true
         }

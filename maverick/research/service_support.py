@@ -12,6 +12,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any, Protocol, cast, get_args
 
+from maverick.research.config import ResearchSettings
 from maverick.research.providers.base import TIMEFRAME_DAYS
 from maverick.research.types import (
     InsufficientEvidenceError,
@@ -149,6 +150,17 @@ def llm_configuration_value_error_problem(
     )
 
 
+def search_configured(settings: ResearchSettings) -> bool:
+    """Whether the selected search backend has what it needs."""
+    if settings.search_backend == "searxng":
+        return settings.searxng_base_url is not None
+    if settings.search_backend == "youcom":
+        return True  # keyless free tier; YDC_API_KEY is optional
+    if settings.search_backend == "searchapi":
+        return settings.searchapi_api_key is not None
+    return settings.exa_api_key is not None
+
+
 def configuration_problem(
     *,
     search_backend: str,
@@ -174,6 +186,22 @@ def configuration_problem(
                         "Point SEARXNG_BASE_URL at a SearXNG instance with the json "
                         "format enabled (settings.yml: search.formats includes json), "
                         "or set RESEARCH_SEARCH_BACKEND=exa with EXA_API_KEY"
+                    ),
+                },
+            )
+        if search_backend == "searchapi":
+            return (
+                "Research functionality unavailable - SearchApi search backend not configured",
+                {
+                    "required_configuration": (
+                        "SEARCHAPI_API_KEY is required when RESEARCH_SEARCH_BACKEND=searchapi"
+                    ),
+                    "searchapi_api_key": (
+                        "Missing (configure SEARCHAPI_API_KEY environment variable)"
+                    ),
+                    "setup_instructions": (
+                        "Get an API key from https://www.searchapi.io, or set "
+                        "RESEARCH_SEARCH_BACKEND=exa with EXA_API_KEY"
                     ),
                 },
             )

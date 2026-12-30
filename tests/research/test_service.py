@@ -668,6 +668,45 @@ async def test_youcom_request_freshness(
     assert client.freshness == expected
 
 
+async def test_searchapi_backend_requires_its_key(configured_llm):
+    service = _service(
+        FakeAgent(report=_fixture_report()),
+        search_backend="searchapi",
+        searchapi_api_key=None,
+    )
+
+    result = await service.run_comprehensive("AAPL outlook")
+
+    assert isinstance(result, ResearchError)
+    assert "SEARCHAPI_API_KEY" in str(result.model_dump()["details"])
+
+
+@pytest.mark.parametrize(("timeframe", "expected"), [(None, "1m"), ("3m", "3m")])
+async def test_searchapi_backend_gets_the_key_and_window(
+    monkeypatch, configured_llm, timeframe, expected
+):
+    from maverick.research import service as service_module
+
+    clients = []
+
+    def build_agent(*, search_clients, **_kwargs):
+        clients.extend(search_clients)
+        return FakeAgent(report=_fixture_report())
+
+    monkeypatch.setattr("maverick.research.service.DeepResearchAgent", build_agent)
+    service = ResearchService(
+        settings=_configured_settings(
+            search_backend="searchapi", searchapi_api_key="searchapi-key"
+        )
+    )
+    result = await service.run_comprehensive("AAPL outlook", timeframe=timeframe)
+    assert not isinstance(result, ResearchError)
+    (client,) = clients
+    assert isinstance(client, service_module.SearchApiProvider)
+    assert client.api_key == "searchapi-key"
+    assert client.timeframe == expected
+
+
 async def test_default_agent_factory_picks_exa_by_default(monkeypatch):
     from maverick.research import service as service_module
 
@@ -781,6 +820,8 @@ async def test_request_timeframe_reaches_the_search_provider(
         ("searxng", "3m", None),
         ("youcom", None, "1m"),
         ("youcom", "3m", None),
+        ("searchapi", None, "1m"),
+        ("searchapi", "3m", "3m"),
     ],
 )
 async def test_metadata_names_the_window_the_search_really_used(
@@ -792,6 +833,7 @@ async def test_metadata_names_the_window_the_search_really_used(
         FakeAgent(report=_fixture_report()),
         search_backend=backend,
         searxng_base_url="http://searx.local:8080",
+        searchapi_api_key="searchapi-key",
     )
 
     research = await service.run_comprehensive("chips", timeframe=timeframe)

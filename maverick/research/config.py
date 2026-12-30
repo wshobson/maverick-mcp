@@ -64,6 +64,8 @@ package's import reach:
 - `ydc_api_key` (`YDC_API_KEY`): optional key for the `youcom` backend. The
   backend works without it on You.com's free MCP server (100 queries a day);
   with it, requests go to the keyed Web Search API. See `providers/youcom.py`.
+- `searchapi_api_key` (`SEARCHAPI_API_KEY`): required by the `searchapi` backend.
+  See `providers/searchapi.py`.
 """
 
 from functools import lru_cache
@@ -92,16 +94,24 @@ def _resolve_ydc_api_key() -> SecretStr | None:
     return SecretStr(value) if value is not None else None
 
 
-SearchBackend = Literal["exa", "searxng", "youcom"]
+def _resolve_searchapi_api_key() -> SecretStr | None:
+    value = _clean_env("SEARCHAPI_API_KEY")
+    return SecretStr(value) if value is not None else None
+
+
+SearchBackend = Literal["exa", "searxng", "youcom", "searchapi"]
 """Which web search provider backs the research tools. `exa` needs `EXA_API_KEY`;
 `searxng` needs `SEARXNG_BASE_URL` (a self-hosted instance with the JSON format
 enabled) and no key; `youcom` needs nothing (keyless free tier) and uses
-`YDC_API_KEY` when set."""
+`YDC_API_KEY` when set; `searchapi` needs `SEARCHAPI_API_KEY`."""
 
 
 class ResearchSettings(BaseModel):
     exa_api_key: SecretStr | None = Field(default_factory=_resolve_exa_api_key)
     ydc_api_key: SecretStr | None = Field(default_factory=_resolve_ydc_api_key)
+    searchapi_api_key: SecretStr | None = Field(
+        default_factory=_resolve_searchapi_api_key
+    )
     search_backend: SearchBackend = Field(
         default_factory=lambda: _env_str("RESEARCH_SEARCH_BACKEND", "exa"),
         validate_default=True,

@@ -9,8 +9,8 @@ surface.
 ## Overview
 
 The deep research feature runs web-search-backed financial research using a
-sequential LangGraph workflow: plan the query, search the web (Exa, You.com, or a
-self-hosted SearXNG instance), validate and score sources, synthesize
+sequential LangGraph workflow: plan the query, search the web (Exa, You.com, SearchApi,
+or a self-hosted SearXNG instance), validate and score sources, synthesize
 findings with a configured LLM, and return a structured report with
 citations. It is designed for local educational analysis and should always
 communicate uncertainty, cite sources where applicable, and avoid presenting
@@ -27,7 +27,7 @@ tools -- see [Installation](#installation) below.
 - Comprehensive research over companies, sectors, market topics, and news.
 - Persona-aware framing for conservative, moderate, aggressive, and
   day-trader analysis modes.
-- Exa, You.com, or SearXNG web search with financial-domain scoring
+- Exa, You.com, SearchApi, or SearXNG web search with financial-domain scoring
   (credibility, relevance, authoritativeness) and circuit-breaker protection
   via `maverick.platform.http`.
 - Depth-scaled timeouts (`basic`/`standard`/`comprehensive`/`exhaustive`),
@@ -53,7 +53,8 @@ tools -- see [Installation](#installation) below.
   step, not exposed as its own call.
 - **Tavily search** does not port. `TavilySearchProvider` was never
   instantiated in the legacy code (`tavily` was never even a declared
-  dependency) -- the search providers are Exa (the default), SearXNG, and You.com.
+  dependency) -- the search providers are Exa (the default), SearXNG,
+  You.com, and SearchApi.
 - **The parallel multi-agent orchestrator** (concurrent subagent execution,
   cross-agent result reconciliation) does not port. The sequential graph is
   what a single-model, single-request MCP tool call needs. The subagent
@@ -91,7 +92,7 @@ accessed without it installed.
 ## Configuration
 
 Research needs two independent things configured: a search backend (Exa by
-default, a self-hosted SearXNG instance, or You.com) and a BYOK LLM. Both are checked at call time; a tool call fails fast with a
+default, a self-hosted SearXNG instance, You.com, or SearchApi) and a BYOK LLM. Both are checked at call time; a tool call fails fast with a
 clear error naming exactly what to set if either is missing.
 
 ### Search backend
@@ -150,9 +151,23 @@ result count, and the search window, with no user, project, or install
 identifier, and MaverickMCP does not log the query. Results carry the page
 description plus snippets as `content` (`raw_content` equals `content`).
 
+To use Google results from [SearchApi](https://www.searchapi.io/docs/google)
+instead, select the backend and set its key:
+
+```bash
+RESEARCH_SEARCH_BACKEND=searchapi
+SEARCHAPI_API_KEY=your_searchapi_api_key
+```
+
+Each search reads one Google page, about ten results, and sends SearchApi the
+query and the search window. Results carry the Google snippet as `content`
+(`raw_content` equals `content`). Google returns some links as
+`google.com/goto` redirects. Those stay as the citation URL, with the
+publisher's domain added to the title and used to score the source.
+
 The selected backend is the one "is research configured" gate for search:
-`EXA_API_KEY` for Exa, `SEARXNG_BASE_URL` for SearXNG, and nothing for
-You.com.
+`EXA_API_KEY` for Exa, `SEARXNG_BASE_URL` for SearXNG,
+`SEARCHAPI_API_KEY` for SearchApi, and nothing for You.com.
 
 ### Search window
 
@@ -169,6 +184,8 @@ including one set through `RESEARCH_DEFAULT_TIMEFRAME`, returns an error.
   `3m`, so that search is not filtered.
 - **You.com** maps the window to its own `freshness` values, with the same
   fallback and the same gap for `3m`.
+- **SearchApi** has a filter for every accepted window, `3m` included, with the
+  same fallback.
 
 `timeframe` in the result's metadata names the window the search applied. It is
 `null` when the search covered all dates.
@@ -242,7 +259,7 @@ Run comprehensive web-search-backed research on a financial topic.
 - `max_sources` (int, optional): limit on the sources read, see
   [Limiting the sources read](#limiting-the-sources-read)
 - `timeframe` (str, optional): `1d`, `1w`, `1m`, `3m`, `1y`. When omitted, Exa
-  applies no date filter, and SearXNG and You.com use
+  applies no date filter, and SearXNG, You.com, and SearchApi use
   `RESEARCH_DEFAULT_TIMEFRAME`; see [Search window](#search-window)
 
 ### `research_analyze_company`
@@ -313,8 +330,8 @@ citation list; citations alone are not the graph's source-validation check.
 
 ## Workflow
 
-1. Validate configuration (required search settings for Exa or SearXNG,
-   optional key for You.com, then the BYOK LLM); fail fast with a typed error
+1. Validate configuration (required search settings for Exa, SearXNG, or
+   SearchApi, optional key for You.com, then the BYOK LLM); fail fast with a typed error
    naming what's missing.
 2. Resolve persona, research depth, and timeframe (fixed overrides for the
    company/sentiment tools; caller-supplied for comprehensive research).
